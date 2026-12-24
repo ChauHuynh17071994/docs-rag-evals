@@ -50,7 +50,7 @@ Progress tracker for this project. Each item is one small, reviewable commit.
 
 ## v0.4 — evaluation rigor and corpus operations
 - [x] Bootstrap 95% confidence intervals for eval metrics (small eval set, so show the uncertainty)
-- [ ] `evals.diff`: per-question flips and metric deltas between two eval reports
+- [x] `evals.diff`: per-question flips and metric deltas between two eval reports
 - [ ] CI compares each run against a committed baseline report and posts the flips
 - [ ] Fix wrong answers to unanswerable questions (u02, u04)
   - [ ] Diagnose which query terms carry the evidence for the wrong answers
