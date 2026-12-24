@@ -93,3 +93,26 @@ def test_chunk_endpoint():
     assert body["id"] == "it-security.md#1"
     assert "2 hours" in body["text"]
     assert client.get("/chunks/nope.md%230").status_code == 404
+
+
+def test_ask_reports_coverage_and_low_coverage_refusal(monkeypatch):
+    from rag import api
+
+    question = {"question": "Which pension provider does Northwind use?"}
+    api.get_pipeline.cache_clear()
+    loose = client.post("/ask", json=question).json()
+    assert loose["refused"] is False and loose["coverage"] == 0.25
+
+    monkeypatch.setenv("RAG_MIN_COVERAGE", "0.3")
+    api.get_pipeline.cache_clear()
+    try:
+        assert client.get("/health").json()["min_coverage"] == 0.3
+        strict = client.post("/ask", json=question).json()
+        assert strict["refused"] is True and strict["refusal_reason"] == "low_coverage"
+    finally:
+        api.get_pipeline.cache_clear()
+
+
+def test_weak_evidence_refusal_reason():
+    body = client.post("/ask", json={"question": "What is the CEO's salary?"}).json()
+    assert body["refused"] is True and body["refusal_reason"] == "weak_evidence"

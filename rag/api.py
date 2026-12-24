@@ -63,6 +63,8 @@ class AskResponse(BaseModel):
     latency_ms: float
     backend: str
     request_id: str | None = None
+    coverage: float | None = None
+    refusal_reason: str | None = None
     timings: dict[str, float] = Field(default_factory=dict)
     usage: dict[str, int | float] = Field(default_factory=dict)
 
@@ -82,7 +84,10 @@ def get_pipeline() -> RagPipeline:
         index = Index.from_folder(os.environ.get("RAG_DOCS", "data/docs"), retriever=retriever)
     reranker = LexicalReranker() if os.environ.get("RAG_RERANK") == "1" else None
     rewriter = get_rewriter(os.environ.get("RAG_REWRITE", "none"))
-    return RagPipeline(index, get_llm(), reranker=reranker, rewriter=rewriter)
+    min_coverage = float(os.environ.get("RAG_MIN_COVERAGE", "0"))
+    return RagPipeline(
+        index, get_llm(), reranker=reranker, rewriter=rewriter, min_coverage=min_coverage
+    )
 
 
 STATIC = Path(__file__).parent / "static"
@@ -113,6 +118,7 @@ def health() -> dict:
         "retriever": pipeline.index.retriever,
         "reranker": pipeline.reranker.name if pipeline.reranker else None,
         "rewriter": pipeline.rewriter.name if pipeline.rewriter else None,
+        "min_coverage": pipeline.min_coverage,
     }
 
 
@@ -128,6 +134,8 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
         request_id=getattr(request.state, "request_id", None),
         timings=meta.get("timings", {}),
         usage=meta.get("usage", {}),
+        coverage=meta.get("coverage"),
+        refusal_reason=meta.get("refusal_reason"),
         **data,
     )
     log.info(

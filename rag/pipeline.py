@@ -107,6 +107,7 @@ class RagPipeline:
 
         # Weak evidence from every retriever: refuse without spending an LLM call.
         if top < self.min_score and top_dense < self.min_similarity:
+            meta["refusal_reason"] = "weak_evidence"
             return self._result(question, REFUSAL, [], retrieved, top, start, meta)
         # Strong score but most of the question is absent from the evidence: refuse too.
         if coverage < self.min_coverage:
@@ -117,6 +118,8 @@ class RagPipeline:
         text, usage = generate(self.llm, question, [h.chunk for h in hits])
         timings["generate_ms"] = _ms_since(t)
         meta["usage"] = asdict(usage)
+        if text.strip() == REFUSAL:
+            meta["refusal_reason"] = "model"
         return self._result(question, text, retrieved, retrieved, top, start, meta)
 
     def _result(self, question, text, allowed, retrieved, top, start, meta) -> Answer:
