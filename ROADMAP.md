@@ -53,7 +53,7 @@ Progress tracker for this project. Each item is one small, reviewable commit.
 - [x] `evals.diff`: per-question flips and metric deltas between two eval reports
 - [x] CI compares each run against a committed baseline report and posts the flips
 - [ ] Fix wrong answers to unanswerable questions (u02, u04)
-  - [ ] Diagnose which query terms carry the evidence for the wrong answers
+  - [x] Diagnose which query terms carry the evidence for the wrong answers
   - [ ] Query-coverage refusal rule behind a flag, measured before/after
 - [ ] Source filter: restrict retrieval to chosen documents (CLI `--source`, API `sources`)
 - [ ] Incremental ingest: per-document content hashes, re-chunk only changed files

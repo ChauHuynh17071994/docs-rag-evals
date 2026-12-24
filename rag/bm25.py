@@ -44,15 +44,24 @@ class BM25:
         # BM25+ style idf floor at 0 so very common terms never subtract score.
         self.idf = {t: max(0.0, math.log((n - f + 0.5) / (f + 0.5) + 1)) for t, f in df.items()}
 
-    def score(self, query: str, index: int) -> float:
+    def explain(self, query: str, index: int) -> list[tuple[str, float, int, float]]:
+        """Per query term: ``(term, idf, term frequency in the doc, score contribution)``.
+
+        Terms the corpus has never seen get idf 0. Useful to see when a single rare term
+        (a company name, say) carries the whole score of an unanswerable question.
+        """
         tf = self.tf[index]
         norm = self.k1 * (1 - self.b + self.b * self.doc_len[index] / (self.avgdl or 1))
-        total = 0.0
+        rows = []
         for term in tokenize(query):
             freq = tf.get(term, 0)
-            if freq:
-                total += self.idf.get(term, 0.0) * freq * (self.k1 + 1) / (freq + norm)
-        return total
+            idf = self.idf.get(term, 0.0)
+            contribution = idf * freq * (self.k1 + 1) / (freq + norm) if freq else 0.0
+            rows.append((term, idf, freq, contribution))
+        return rows
+
+    def score(self, query: str, index: int) -> float:
+        return sum(row[3] for row in self.explain(query, index))
 
     def search(self, query: str, k: int = 5) -> list[tuple[int, float]]:
         scored = [(i, self.score(query, i)) for i in range(len(self.docs))]

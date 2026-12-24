@@ -62,6 +62,13 @@ class Index:
                 order = [i for i, _ in rrf([list(lexical), list(dense)])]
         return [Hit(self.chunks[i], lexical.get(i, 0.0), dense.get(i, 0.0)) for i in order[:k]]
 
+    def explain(self, query: str, chunk_id: str) -> list[tuple[str, float, int, float]]:
+        """BM25 term breakdown of ``query`` against one chunk (see :meth:`BM25.explain`)."""
+        position = next((i for i, c in enumerate(self.chunks) if c.id == chunk_id), None)
+        if position is None:
+            raise KeyError(chunk_id)
+        return self._bm25.explain(query, position)
+
     def get(self, chunk_id: str) -> Chunk | None:
         return next((c for c in self.chunks if c.id == chunk_id), None)
 

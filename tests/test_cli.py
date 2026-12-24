@@ -20,3 +20,21 @@ def test_retriever_defaults_to_env(monkeypatch, capsys):
 def test_rerank_flag_is_recorded(capsys):
     main(["--rerank", "ask", "--json", "What is the maximum hotel rate in a capital city?"])
     assert json.loads(capsys.readouterr().out)["meta"]["reranker"] == "lexical"
+
+
+def test_explain_shows_the_single_term_behind_a_wrong_answer(capsys):
+    """u04 is answered only because "northwind" (the company name) matches the corpus intro."""
+    assert main(["-k", "1", "explain", "Which pension provider does Northwind use?"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("travel-policy.md#0")
+    assert "northwind" in out and "pension          idf= 0.00 tf=0" in out
+
+
+def test_bm25_explain_sums_to_the_score():
+    from rag.index import Index
+
+    index = Index.from_folder("data/docs")
+    query = "daily allowance abroad"
+    hit = index.search(query, 1)[0]
+    total = sum(row[3] for row in index.explain(query, hit.chunk.id))
+    assert abs(total - hit.score) < 1e-9

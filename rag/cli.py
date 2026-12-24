@@ -1,4 +1,4 @@
-"""Command line interface: ``rag ingest``, ``rag ask``, ``rag eval``."""
+"""Command line interface: ``rag ingest``, ``rag ask``, ``rag explain``, ``rag eval``."""
 
 from __future__ import annotations
 
@@ -66,6 +66,9 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("question")
     ask.add_argument("--json", action="store_true", help="print the full answer object")
 
+    explain = sub.add_parser("explain", help="show which query terms drive the top retrieved chunks")
+    explain.add_argument("question")
+
     ev = sub.add_parser("eval", help="run the evaluation suite")
     ev.add_argument("--dataset", default="evals/dataset.jsonl")
     ev.add_argument("--report", default="eval_report.json")
@@ -89,6 +92,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ask":
         answer = _pipeline(args).ask(args.question)
         print(json.dumps(asdict(answer), indent=2) if args.json else answer.text)
+        return 0
+
+    if args.command == "explain":
+        pipeline = _pipeline(args)
+        query = pipeline.rewriter.rewrite(args.question) if pipeline.rewriter else args.question
+        if query != args.question:
+            print(f"rewritten: {query}")
+        for hit in pipeline.retrieve(query):
+            print(f"{hit.chunk.id}  bm25={hit.score:.3f}  dense={hit.dense:.3f}")
+            for term, idf, freq, contribution in pipeline.index.explain(query, hit.chunk.id):
+                print(f"    {term:<16} idf={idf:5.2f} tf={freq:<3} +{contribution:.3f}")
         return 0
 
     from evals.run_eval import run  # local import: evals is a dev-time package
