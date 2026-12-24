@@ -57,4 +57,4 @@ Progress tracker for this project. Each item is one small, reviewable commit.
   - [x] Query-coverage refusal rule behind a flag, measured before/after
 - [x] Source filter: restrict retrieval to chosen documents (CLI `--source`, API `sources`)
 - [x] Incremental ingest: per-document content hashes, re-chunk only changed files
-- [ ] README and changelog for v0.4, release 0.4.0
+- [x] README and changelog for v0.4, release 0.4.0

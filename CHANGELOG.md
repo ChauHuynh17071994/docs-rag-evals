@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — evaluation rigor and corpus operations
+
+- 95% bootstrap confidence intervals for every rate metric, in the CLI output, the JSON report and the Markdown report.
+- `evals.diff`: metric deltas and per-question flips between two eval reports; `--snapshot` writes a compact baseline. CI diffs every run against `evals/baseline.json` and fails on any per-question regression.
+- `rag explain`: per-term BM25 contributions for the retrieved chunks.
+- Query-coverage refusal (`--min-coverage`, `RAG_MIN_COVERAGE`): with 0.3, refusal accuracy rises by 0.061 in all 12 retrieval configurations (best config 0.909 → 0.970) with no answerable question lost.
+- `/ask` returns `coverage` and `refusal_reason` (`weak_evidence`, `low_coverage`, `model`).
+- Source filter: `rag ask --source`, `sources` in the `/ask` body, and a document selector in the web UI; unknown sources return HTTP 400.
+- Index format v2 stores a sha256 per document; `rag ingest --update` re-chunks only changed files. v1 index files still load.
+
 ## 0.3.0 — production touches
 
 - Dockerfile with a prebuilt index, non-root user and health check; `docker-compose.yml`; CI builds the image and smoke-tests `/ask` in the container.
