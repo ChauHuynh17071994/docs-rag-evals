@@ -15,6 +15,7 @@
   h1 { font-size:1.4rem; margin:0 0 4px; }
   p.sub { margin:0 0 24px; color:var(--muted); }
   form { display:flex; gap:8px; }
+  select { padding:10px 8px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); font:inherit; max-width:40%; }
   input { flex:1; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); font:inherit; }
   button { padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
   button:disabled { opacity:.6; cursor:wait; }
@@ -36,6 +37,7 @@
   <p class="sub">Answers cite the chunks they come from, or refuse when the documents do not say.</p>
   <form id="ask">
     <input id="q" name="question" placeholder="e.g. What is the daily allowance for trips abroad?" minlength="3" maxlength="500" required autocomplete="off">
+    <select id="source" aria-label="Search in"><option value="">All documents</option></select>
     <button id="go" type="submit">Ask</button>
   </form>
   <div class="examples" id="examples"></div>
@@ -52,12 +54,16 @@ for (const q of examples) {
   $("examples").append(b);
 }
 
+fetch("health").then((r) => r.ok ? r.json() : null).then((h) => {
+  for (const s of (h && h.sources) || []) { const o = el("option", null, s); o.value = s; $("source").append(o); }
+}).catch(() => {});
+
 $("ask").addEventListener("submit", async (e) => {
   e.preventDefault();
   const out = $("out"); out.replaceChildren();
   $("go").disabled = true;
   try {
-    const res = await fetch("ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: $("q").value }) });
+    const res = await fetch("ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: $("q").value, sources: $("source").value ? [$("source").value] : null }) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     out.append(await render(await res.json()));
   } catch (err) {
@@ -73,7 +79,8 @@ async function render(r) {
   const tags = el("div", "tags");
   const t = r.timings || {};
   for (const label of [
-    r.refused ? "refused" : (r.grounded ? "grounded" : "not grounded"),
+    r.refused ? `refused${r.refusal_reason ? ` (${r.refusal_reason.replace("_", " ")})` : ""}` : (r.grounded ? "grounded" : "not grounded"),
+    r.coverage != null ? `query coverage: ${Math.round(r.coverage * 100)}%` : null,
     `backend: ${r.backend}`,
     `top score: ${r.top_score}`,
     `${r.latency_ms} ms (retrieve ${t.retrieve_ms ?? "–"} ms)`,
