@@ -10,6 +10,9 @@ Metrics
                   answerable ones (does not refuse)
 - faithfulness    (with --judge) mean share of answer sentences supported by the
                   chunks the answer cites; refusals are not judged
+
+Every rate metric also gets a 95% percentile bootstrap interval over questions
+(``result["ci"]``), because with ~30 questions one flip moves a metric by ~3 points.
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 from rag.pipeline import RagPipeline
+
+from .stats import bootstrap_ci
 
 # Quality gate for CI with the offline extractive backend. Raise these as the system improves.
 THRESHOLDS = {
@@ -80,11 +85,21 @@ def evaluate(pipeline: RagPipeline, dataset: list[dict], judge=None) -> dict:
         "refusal_acc": mean([r["refusal_ok"] for r in rows]),
         "avg_latency_ms": mean([r["answer"]["latency_ms"] for r in rows]),
     }
+    samples = {
+        "recall@k": [r["hit"] for r in answerable],
+        "mrr": [r["rr"] for r in answerable],
+        "answer_match": [r["match"] for r in answerable],
+        "cites_gold": [r["cites_gold"] for r in answered if r["answerable"]],
+        "refusal_acc": [r["refusal_ok"] for r in rows],
+    }
     judged = [r["judge"] for r in rows if r["judge"] is not None]
     if judge is not None:
         metrics["faithfulness"] = mean([v["score"] for v in judged])
         metrics["fully_faithful"] = mean([v["faithful"] for v in judged])
-    result = {"backend": pipeline.llm.name, "k": pipeline.k, "metrics": metrics, "rows": rows}
+    if judge is not None:
+        samples["faithfulness"] = [v["score"] for v in judged]
+    ci = {name: list(bootstrap_ci(values)) for name, values in samples.items()}
+    result = {"backend": pipeline.llm.name, "k": pipeline.k, "metrics": metrics, "ci": ci, "rows": rows}
     if judge is not None:
         result["judge"] = judge.name
     return result
@@ -115,7 +130,9 @@ def run(
             continue
         floor = THRESHOLDS.get(name)
         status = "" if floor is None else ("  PASS" if value >= floor else f"  FAIL (< {floor})")
-        print(f"  {name:<15}{value:>8}{status}")
+        interval = result["ci"].get(name)
+        ci_text = f"  [{interval[0]:.3f}, {interval[1]:.3f}]" if interval else ""
+        print(f"  {name:<15}{value:>8}{ci_text}{status}")
 
     failed = [r["id"] for r in result["rows"] if not (r["hit"] or not r["answerable"])]
     if failed:

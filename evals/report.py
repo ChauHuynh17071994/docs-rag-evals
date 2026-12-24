@@ -27,15 +27,17 @@ def to_markdown(result: dict, title: str = "Eval report") -> str:
         + (f" ({config})" if config else "")
         + (f", judge=`{result['judge']}`" if result.get("judge") else ""),
         "",
-        "| metric | value | gate |",
-        "|---|---|---|",
+        "| metric | value | 95% CI | gate |",
+        "|---|---|---|---|",
     ]
     for name, value in metrics.items():
         if name.startswith("n"):
             continue
         floor = THRESHOLDS.get(name)
         gate = "" if floor is None else f"{_mark(value >= floor)} ≥ {floor}"
-        lines.append(f"| {name} | {value} | {gate} |")
+        interval = result.get("ci", {}).get(name)
+        ci = f"{interval[0]:.3f}–{interval[1]:.3f}" if interval else ""
+        lines.append(f"| {name} | {value} | {ci} | {gate} |")
 
     lines += [
         "",
