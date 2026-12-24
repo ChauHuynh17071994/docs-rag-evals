@@ -36,7 +36,9 @@ def label(config: dict) -> str:
     return " + ".join(str(v) if not isinstance(v, bool) else k for k, v in config.items() if v)
 
 
-def compare(docs: str, dataset: str, backend: str | None = None, k: int = 4) -> list[tuple[str, dict]]:
+def compare(
+    docs: str, dataset: str, backend: str | None = None, k: int = 4, min_coverage: float = 0.0
+) -> list[tuple[str, dict]]:
     data = load_dataset(dataset)
     llm = get_llm(backend)
     results = []
@@ -45,7 +47,12 @@ def compare(docs: str, dataset: str, backend: str | None = None, k: int = 4) -> 
         reranker = LexicalReranker() if config.get("rerank") else None
         rewriter = GlossaryRewriter() if config.get("rewrite") else None
         pipeline = RagPipeline(
-            Index.from_folder(docs, **index_opts), llm, k=k, reranker=reranker, rewriter=rewriter
+            Index.from_folder(docs, **index_opts),
+            llm,
+            k=k,
+            reranker=reranker,
+            rewriter=rewriter,
+            min_coverage=min_coverage,
         )
         results.append((label(config), evaluate(pipeline, data)["metrics"]))
     return results
@@ -65,10 +72,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset", default="evals/dataset.jsonl")
     parser.add_argument("--backend", choices=["extractive", "claude"])
     parser.add_argument("-k", type=int, default=4)
+    parser.add_argument("--min-coverage", type=float, default=0.0, help="query-coverage refusal")
     parser.add_argument("--out", help="write the Markdown table to this file")
     args = parser.parse_args(argv)
 
-    table = to_markdown(compare(args.docs, args.dataset, args.backend, args.k))
+    table = to_markdown(compare(args.docs, args.dataset, args.backend, args.k, args.min_coverage))
     print(table, end="")
     if args.out:
         Path(args.out).write_text(table, encoding="utf-8")

@@ -171,3 +171,18 @@ def test_claude_backend_parses_usage_without_network():
     assert text.endswith("[it-security.md#1]")
     assert (usage.input_tokens, usage.output_tokens) == (400, 20)
     assert usage.cost_usd == round((400 * 3 + 20 * 15) / 1_000_000, 6)
+
+
+def test_coverage_refusal_catches_a_company_name_match():
+    index = Index.from_folder("data/docs")
+    question = "Which pension provider does Northwind use?"
+    loose = RagPipeline(index, ExtractiveLLM()).ask(question)
+    assert not loose.refused and loose.meta["coverage"] == 0.25
+    strict = RagPipeline(index, ExtractiveLLM(), min_coverage=0.3).ask(question)
+    assert strict.refused and strict.meta["refusal_reason"] == "low_coverage"
+
+
+def test_coverage_refusal_keeps_answerable_questions():
+    pipeline = RagPipeline(Index.from_folder("data/docs"), ExtractiveLLM(), min_coverage=0.3)
+    answer = pipeline.ask("What is the daily allowance for trips abroad?")
+    assert not answer.refused and answer.meta["coverage"] >= 0.5

@@ -26,6 +26,7 @@ def _pipeline(args: argparse.Namespace) -> RagPipeline:
         min_similarity=args.min_similarity,
         reranker=LexicalReranker() if args.rerank else None,
         rewriter=get_rewriter(args.rewrite),
+        min_coverage=args.min_coverage,
     )
 
 
@@ -56,6 +57,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-score", type=float, default=1.5, help="BM25 refusal threshold")
     parser.add_argument(
         "--min-similarity", type=float, default=0.22, help="dense cosine refusal threshold"
+    )
+    parser.add_argument(
+        "--min-coverage",
+        type=float,
+        default=float(os.environ.get("RAG_MIN_COVERAGE", "0")),
+        help="refuse when less than this share of query terms appears in the retrieved chunks",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

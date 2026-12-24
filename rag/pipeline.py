@@ -6,6 +6,7 @@ import re
 import time
 from dataclasses import asdict, dataclass, field
 
+from .bm25 import stems
 from .index import Hit, Index
 from .llm import LLM, REFUSAL, Usage, generate
 from .rerank import Reranker
@@ -49,6 +50,7 @@ class RagPipeline:
         reranker: Reranker | None = None,
         candidates: int = 20,
         rewriter: Rewriter | None = None,
+        min_coverage: float = 0.0,
     ) -> None:
         self.index = index
         self.llm = llm
@@ -58,6 +60,7 @@ class RagPipeline:
         self.reranker = reranker
         self.candidates = candidates
         self.rewriter = rewriter
+        self.min_coverage = min_coverage
 
     def retrieve(self, question: str) -> list[Hit]:
         """Retrieve for ``question`` (already rewritten, if a rewriter is configured)."""
@@ -65,6 +68,19 @@ class RagPipeline:
             return self.index.search(question, self.k)
         pool = self.index.search(question, max(self.k, self.candidates))
         return self.reranker.rerank(question, pool)[: self.k]
+
+    @staticmethod
+    def coverage(query: str, hits: list[Hit]) -> float:
+        """Share of the query's content terms that occur anywhere in the retrieved chunks.
+
+        A high BM25 score can come from one rare term (the company name) while the rest of
+        the question ("pension provider") appears nowhere; low coverage flags that case.
+        """
+        terms = stems(query)
+        if not terms:
+            return 0.0
+        seen = {t for h in hits for t in stems(f"{h.chunk.title} {h.chunk.text}")}
+        return sum(t in seen for t in terms) / len(terms)
 
     def ask(self, question: str) -> Answer:
         start = time.perf_counter()
@@ -77,10 +93,12 @@ class RagPipeline:
         top = max((h.score for h in hits), default=0.0)
         top_dense = max((h.dense for h in hits), default=0.0)
         retrieved = [h.chunk.id for h in hits]
+        coverage = self.coverage(query, hits)
         meta = {
             "retriever": self.index.retriever,
             "reranker": self.reranker.name if self.reranker else None,
             "top_dense": round(top_dense, 3),
+            "coverage": round(coverage, 3),
             "timings": timings,
             "usage": asdict(Usage()),
         }
@@ -89,6 +107,10 @@ class RagPipeline:
 
         # Weak evidence from every retriever: refuse without spending an LLM call.
         if top < self.min_score and top_dense < self.min_similarity:
+            return self._result(question, REFUSAL, [], retrieved, top, start, meta)
+        # Strong score but most of the question is absent from the evidence: refuse too.
+        if coverage < self.min_coverage:
+            meta["refusal_reason"] = "low_coverage"
             return self._result(question, REFUSAL, [], retrieved, top, start, meta)
 
         t = time.perf_counter()
