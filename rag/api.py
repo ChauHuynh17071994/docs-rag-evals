@@ -50,6 +50,9 @@ async def log_requests(request: Request, call_next):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
+    sources: list[str] | None = Field(
+        default=None, description="only search these documents, e.g. ['travel-policy.md']"
+    )
 
 
 class AskResponse(BaseModel):
@@ -114,6 +117,7 @@ def health() -> dict:
     return {
         "status": "ok",
         "chunks": len(pipeline.index.chunks),
+        "sources": pipeline.index.sources,
         "backend": pipeline.llm.name,
         "retriever": pipeline.index.retriever,
         "reranker": pipeline.reranker.name if pipeline.reranker else None,
@@ -124,7 +128,10 @@ def health() -> dict:
 
 @app.post("/ask", response_model=AskResponse)
 def ask(body: AskRequest, request: Request) -> AskResponse:
-    result = get_pipeline().ask(body.question)
+    try:
+        result = get_pipeline().ask(body.question, sources=body.sources)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     data = asdict(result)
     data["answer"] = data.pop("text")
     meta = data.pop("meta")

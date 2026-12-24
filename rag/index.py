@@ -49,13 +49,32 @@ class Index:
     def from_folder(cls, folder: str | Path, max_chars: int = 800, **kwargs) -> Index:
         return cls(load_corpus(folder, max_chars), **kwargs)
 
-    def search(self, query: str, k: int = 4, candidates: int = 20) -> list[Hit]:
-        lexical = dict(self._bm25.search(query, max(k, candidates)))
+    @property
+    def sources(self) -> list[str]:
+        return sorted({c.source for c in self.chunks})
+
+    def search(
+        self, query: str, k: int = 4, candidates: int = 20, sources: list[str] | None = None
+    ) -> list[Hit]:
+        """Top-k hits for ``query``; ``sources`` restricts the search to those documents."""
+        pool = max(k, candidates)
+        allowed: set[int] | None = None
+        if sources:
+            unknown = set(sources) - set(self.sources)
+            if unknown:
+                raise ValueError(f"unknown source(s): {', '.join(sorted(unknown))}")
+            allowed = {i for i, c in enumerate(self.chunks) if c.source in sources}
+            pool = len(self.chunks)  # score everything, then filter: the corpus is small
+
+        def keep(scored: list[tuple[int, float]]) -> dict[int, float]:
+            return dict(s for s in scored if allowed is None or s[0] in allowed)
+
+        lexical = keep(self._bm25.search(query, pool))
         if self._dense is None:
             order = list(lexical)
             dense: dict[int, float] = {}
         else:
-            dense = dict(self._dense.search(query, max(k, candidates)))
+            dense = keep(self._dense.search(query, pool))
             if self.retriever == "dense":
                 order = list(dense)
             else:

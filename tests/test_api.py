@@ -116,3 +116,14 @@ def test_ask_reports_coverage_and_low_coverage_refusal(monkeypatch):
 def test_weak_evidence_refusal_reason():
     body = client.post("/ask", json={"question": "What is the CEO's salary?"}).json()
     assert body["refused"] is True and body["refusal_reason"] == "weak_evidence"
+
+
+def test_ask_with_sources_filter_and_unknown_source():
+    body = client.post(
+        "/ask", json={"question": "How fast must a stolen laptop be reported?", "sources": ["it-security.md"]}
+    ).json()
+    assert body["citations"] == ["it-security.md#1"]
+    assert all(cid.startswith("it-security.md") for cid in body["retrieved"])
+    bad = client.post("/ask", json={"question": "Laptop theft?", "sources": ["missing.md"]})
+    assert bad.status_code == 400 and "missing.md" in bad.json()["detail"]
+    assert "it-security.md" in client.get("/health").json()["sources"]

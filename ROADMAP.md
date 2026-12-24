@@ -55,6 +55,6 @@ Progress tracker for this project. Each item is one small, reviewable commit.
 - [x] Fix wrong answers to unanswerable questions (u02, u04)
   - [x] Diagnose which query terms carry the evidence for the wrong answers
   - [x] Query-coverage refusal rule behind a flag, measured before/after
-- [ ] Source filter: restrict retrieval to chosen documents (CLI `--source`, API `sources`)
+- [x] Source filter: restrict retrieval to chosen documents (CLI `--source`, API `sources`)
 - [ ] Incremental ingest: per-document content hashes, re-chunk only changed files
 - [ ] README and changelog for v0.4, release 0.4.0

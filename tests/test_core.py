@@ -186,3 +186,25 @@ def test_coverage_refusal_keeps_answerable_questions():
     pipeline = RagPipeline(Index.from_folder("data/docs"), ExtractiveLLM(), min_coverage=0.3)
     answer = pipeline.ask("What is the daily allowance for trips abroad?")
     assert not answer.refused and answer.meta["coverage"] >= 0.5
+
+
+def test_source_filter_restricts_retrieval():
+    index = Index.from_folder("data/docs", retriever="hybrid")
+    hits = index.search("How many days", 4, sources=["leave-policy.md"])
+    assert hits and all(h.chunk.source == "leave-policy.md" for h in hits)
+    assert "travel-policy.md" in index.sources
+
+
+def test_source_filter_rejects_unknown_documents():
+    import pytest
+
+    with pytest.raises(ValueError, match="unknown source"):
+        Index.from_folder("data/docs").search("anything", sources=["nope.md"])
+
+
+def test_source_filter_turns_an_off_topic_question_into_a_refusal():
+    pipeline = RagPipeline(Index.from_folder("data/docs"), ExtractiveLLM())
+    question = "What is the daily allowance for trips abroad?"
+    assert not pipeline.ask(question).refused
+    answer = pipeline.ask(question, sources=["it-security.md"])
+    assert answer.refused and answer.meta["sources"] == ["it-security.md"]

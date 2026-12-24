@@ -62,11 +62,11 @@ class RagPipeline:
         self.rewriter = rewriter
         self.min_coverage = min_coverage
 
-    def retrieve(self, question: str) -> list[Hit]:
+    def retrieve(self, question: str, sources: list[str] | None = None) -> list[Hit]:
         """Retrieve for ``question`` (already rewritten, if a rewriter is configured)."""
         if self.reranker is None:
-            return self.index.search(question, self.k)
-        pool = self.index.search(question, max(self.k, self.candidates))
+            return self.index.search(question, self.k, sources=sources)
+        pool = self.index.search(question, max(self.k, self.candidates), sources=sources)
         return self.reranker.rerank(question, pool)[: self.k]
 
     @staticmethod
@@ -82,13 +82,14 @@ class RagPipeline:
         seen = {t for h in hits for t in stems(f"{h.chunk.title} {h.chunk.text}")}
         return sum(t in seen for t in terms) / len(terms)
 
-    def ask(self, question: str) -> Answer:
+    def ask(self, question: str, sources: list[str] | None = None) -> Answer:
+        """Answer ``question``; ``sources`` limits retrieval to those document names."""
         start = time.perf_counter()
         timings: dict[str, float] = {}
         query = self.rewriter.rewrite(question) if self.rewriter else question
         timings["rewrite_ms"] = _ms_since(start)
         t = time.perf_counter()
-        hits = self.retrieve(query)
+        hits = self.retrieve(query, sources)
         timings["retrieve_ms"] = _ms_since(t)
         top = max((h.score for h in hits), default=0.0)
         top_dense = max((h.dense for h in hits), default=0.0)
@@ -104,6 +105,8 @@ class RagPipeline:
         }
         if query != question:
             meta["rewritten_query"] = query
+        if sources:
+            meta["sources"] = sorted(sources)
 
         # Weak evidence from every retriever: refuse without spending an LLM call.
         if top < self.min_score and top_dense < self.min_similarity:

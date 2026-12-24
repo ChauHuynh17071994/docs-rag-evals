@@ -38,3 +38,10 @@ def test_bm25_explain_sums_to_the_score():
     hit = index.search(query, 1)[0]
     total = sum(row[3] for row in index.explain(query, hit.chunk.id))
     assert abs(total - hit.score) < 1e-9
+
+
+def test_ask_source_flag_and_unknown_source(capsys):
+    assert main(["ask", "--json", "--source", "leave-policy.md", "How many days of annual leave?"]) == 0
+    body = json.loads(capsys.readouterr().out)
+    assert all(cid.startswith("leave-policy.md") for cid in body["retrieved"])
+    assert main(["ask", "--source", "nope.md", "anything"]) == 2

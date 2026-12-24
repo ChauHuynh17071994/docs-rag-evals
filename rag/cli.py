@@ -72,6 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     ask = sub.add_parser("ask", help="answer one question")
     ask.add_argument("question")
     ask.add_argument("--json", action="store_true", help="print the full answer object")
+    ask.add_argument(
+        "--source", action="append", help="only search this document (repeatable), e.g. travel-policy.md"
+    )
 
     explain = sub.add_parser("explain", help="show which query terms drive the top retrieved chunks")
     explain.add_argument("question")
@@ -97,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "ask":
-        answer = _pipeline(args).ask(args.question)
+        try:
+            answer = _pipeline(args).ask(args.question, sources=args.source)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         print(json.dumps(asdict(answer), indent=2) if args.json else answer.text)
         return 0
 
