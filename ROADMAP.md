@@ -47,3 +47,14 @@ Progress tracker for this project. Each item is one small, reviewable commit.
 - [x] Simple web UI
   - [x] Single-page UI served by the API
   - [x] README section for UI, Docker and observability
+
+## v0.4 — evaluation rigor and corpus operations
+- [ ] Bootstrap 95% confidence intervals for eval metrics (small eval set, so show the uncertainty)
+- [ ] `evals.diff`: per-question flips and metric deltas between two eval reports
+- [ ] CI compares each run against a committed baseline report and posts the flips
+- [ ] Fix wrong answers to unanswerable questions (u02, u04)
+  - [ ] Diagnose which query terms carry the evidence for the wrong answers
+  - [ ] Query-coverage refusal rule behind a flag, measured before/after
+- [ ] Source filter: restrict retrieval to chosen documents (CLI `--source`, API `sources`)
+- [ ] Incremental ingest: per-document content hashes, re-chunk only changed files
+- [ ] README and changelog for v0.4, release 0.4.0
