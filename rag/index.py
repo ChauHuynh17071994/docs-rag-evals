@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .bm25 import BM25
-from .chunking import Chunk, load_corpus
+from .chunking import Chunk, chunk_markdown, load_corpus
 from .embeddings import DenseIndex, Embedder, HashingEmbedder
 
 RETRIEVERS = ("bm25", "dense", "hybrid")
+INDEX_VERSION = 2  # v2 adds per-document content hashes; v1 files still load
 RRF_K = 60  # standard constant from Cormack et al. (2009); dampens the weight of top ranks
 
 
@@ -19,6 +21,22 @@ class Hit:
     chunk: Chunk
     score: float  # BM25 score (0 when the chunk was found only by dense search)
     dense: float = 0.0  # cosine similarity (0 when dense search is off)
+
+
+def content_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+@dataclass
+class IngestReport:
+    added: list[str] = field(default_factory=list)
+    changed: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        parts = [f"{len(getattr(self, k))} {k}" for k in ("added", "changed", "removed", "unchanged")]
+        return ", ".join(parts)
 
 
 def rrf(rankings: list[list[int]], k: int = RRF_K) -> list[tuple[int, float]]:
@@ -32,7 +50,11 @@ def rrf(rankings: list[list[int]], k: int = RRF_K) -> list[tuple[int, float]]:
 
 class Index:
     def __init__(
-        self, chunks: list[Chunk], retriever: str = "bm25", embedder: Embedder | None = None
+        self,
+        chunks: list[Chunk],
+        retriever: str = "bm25",
+        embedder: Embedder | None = None,
+        hashes: dict[str, str] | None = None,
     ) -> None:
         if not chunks:
             raise ValueError("cannot build an index from zero chunks")
@@ -40,6 +62,7 @@ class Index:
             raise ValueError(f"unknown retriever {retriever!r}; choose from {RETRIEVERS}")
         self.chunks = chunks
         self.retriever = retriever
+        self.hashes = hashes or {}  # source file name -> sha256 of its text at ingest time
         # The section title is indexed too: headings carry a lot of signal in policy docs.
         texts = [f"{c.title} {c.text}" for c in chunks]
         self._bm25 = BM25(texts)
@@ -47,7 +70,36 @@ class Index:
 
     @classmethod
     def from_folder(cls, folder: str | Path, max_chars: int = 800, **kwargs) -> Index:
-        return cls(load_corpus(folder, max_chars), **kwargs)
+        hashes = {p.name: content_hash(p.read_text(encoding="utf-8")) for p in Path(folder).glob("*.md")}
+        return cls(load_corpus(folder, max_chars), hashes=hashes, **kwargs)
+
+    @classmethod
+    def update_from_folder(
+        cls, previous: Index, folder: str | Path, max_chars: int = 800, **kwargs
+    ) -> tuple[Index, IngestReport]:
+        """Rebuild ``previous`` against ``folder``, re-chunking only documents whose hash changed.
+
+        Chunk ids are scoped to their file (``<file>#<n>``), so unchanged documents keep
+        their ids and every citation into them stays valid.
+        """
+        report = IngestReport()
+        by_source: dict[str, list[Chunk]] = {}
+        for chunk in previous.chunks:
+            by_source.setdefault(chunk.source, []).append(chunk)
+        chunks: list[Chunk] = []
+        hashes: dict[str, str] = {}
+        for path in sorted(Path(folder).glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            digest = content_hash(text)
+            hashes[path.name] = digest
+            if previous.hashes.get(path.name) == digest and path.name in by_source:
+                report.unchanged.append(path.name)
+                chunks.extend(by_source[path.name])
+                continue
+            (report.changed if path.name in by_source else report.added).append(path.name)
+            chunks.extend(chunk_markdown(path.name, text, max_chars))
+        report.removed = sorted(set(by_source) - set(hashes))
+        return cls(chunks, hashes=hashes, **kwargs), report
 
     @property
     def sources(self) -> list[str]:
@@ -92,12 +144,17 @@ class Index:
         return next((c for c in self.chunks if c.id == chunk_id), None)
 
     def save(self, path: str | Path) -> None:
-        payload = {"version": 1, "chunks": [asdict(c) for c in self.chunks]}
+        payload = {
+            "version": INDEX_VERSION,
+            "documents": self.hashes,
+            "chunks": [asdict(c) for c in self.chunks],
+        }
         Path(path).write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     @classmethod
     def load(cls, path: str | Path, **kwargs) -> Index:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        if payload.get("version") != 1:
+        if payload.get("version") not in (1, INDEX_VERSION):
             raise ValueError(f"unsupported index version: {payload.get('version')}")
-        return cls([Chunk(**c) for c in payload["chunks"]], **kwargs)
+        hashes = payload.get("documents", {})
+        return cls([Chunk(**c) for c in payload["chunks"]], hashes=hashes, **kwargs)

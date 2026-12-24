@@ -68,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
 
     ingest = sub.add_parser("ingest", help="chunk documents and write index.json")
     ingest.add_argument("--out", default="index.json")
+    ingest.add_argument(
+        "--update", action="store_true", help="reuse chunks of unchanged documents from an existing --out"
+    )
 
     ask = sub.add_parser("ask", help="answer one question")
     ask.add_argument("question")
@@ -94,7 +97,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "ingest":
-        index = Index.from_folder(args.docs)
+        if args.update and os.path.exists(args.out):
+            index, report = Index.update_from_folder(Index.load(args.out), args.docs)
+            print(f"Documents: {report.summary()}")
+        else:
+            index = Index.from_folder(args.docs)
         index.save(args.out)
         print(f"Indexed {len(index.chunks)} chunks -> {args.out}")
         return 0
