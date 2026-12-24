@@ -4,6 +4,7 @@ Usage::
 
     python -m evals.diff baseline.json eval_report.json
     python -m evals.diff baseline.json eval_report.json --out diff.md --fail-on-regression
+    python -m evals.diff --snapshot eval_report.json evals/baseline.json   # refresh baseline
 
 A "flip" is a question whose outcome changed between the two runs: a retrieval hit that
 became a miss, a correct refusal that became an answer, and so on. Aggregate metrics can
@@ -21,6 +22,22 @@ from pathlib import Path
 # questions, "refusal_ok" for all of them.
 CHECKS = ("hit", "match", "cites_gold", "refusal_ok")
 METRICS = ("recall@k", "mrr", "answer_match", "citation_valid", "cites_gold", "refusal_acc")
+
+
+def snapshot(report: dict) -> dict:
+    """Compact, deterministic form of a report: metrics and per-question outcomes only.
+
+    Latencies and answer texts are dropped so the committed baseline only changes when an
+    outcome changes.
+    """
+    keys = ("id", "answerable", "answered", *CHECKS)
+    metrics = {name: report["metrics"][name] for name in METRICS if name in report["metrics"]}
+    return {
+        "backend": report["backend"],
+        "k": report["k"],
+        "metrics": metrics,
+        "rows": [{key: row[key] for key in keys} for row in report["rows"]],
+    }
 
 
 def load(path: str | Path) -> dict:
@@ -84,12 +101,20 @@ def to_markdown(result: dict, old: dict, new: dict) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("old", help="baseline eval report (JSON)")
-    parser.add_argument("new", help="new eval report (JSON)")
+    parser.add_argument("new", help="new eval report (JSON), or the output path with --snapshot")
+    parser.add_argument(
+        "--snapshot", action="store_true", help="write a compact baseline of OLD to NEW and exit"
+    )
     parser.add_argument("--out", help="also write the Markdown diff to this file")
     parser.add_argument(
         "--fail-on-regression", action="store_true", help="exit 1 if any question regressed"
     )
     args = parser.parse_args(argv)
+
+    if args.snapshot:
+        Path(args.new).write_text(json.dumps(snapshot(load(args.old)), indent=1) + "\n", encoding="utf-8")
+        print(f"Wrote baseline -> {args.new}")
+        return 0
 
     old, new = load(args.old), load(args.new)
     result = diff(old, new)

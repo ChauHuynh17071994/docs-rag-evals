@@ -22,6 +22,9 @@ jobs:
         run: pytest -q
       - name: Eval quality gate (offline backend)
         run: python -m rag.cli eval --gate --judge lexical --markdown eval_report.md
+      - name: Compare against the committed baseline
+        if: always()
+        run: python -m evals.diff evals/baseline.json eval_report.json --out eval_diff.md --fail-on-regression
       - name: Retrieval configuration comparison
         if: always()
         run: python -m evals.compare --out eval_compare.md
@@ -29,6 +32,10 @@ jobs:
         if: always()
         run: |
           if [ -f eval_report.md ]; then cat eval_report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f eval_diff.md ]; then
+            printf '\n## Changes vs evals/baseline.json\n\n' >> "$GITHUB_STEP_SUMMARY"
+            cat eval_diff.md >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ -f eval_compare.md ]; then
             printf '\n## Retrieval configurations (k=4)\n\n' >> "$GITHUB_STEP_SUMMARY"
             cat eval_compare.md >> "$GITHUB_STEP_SUMMARY"
@@ -41,6 +48,7 @@ jobs:
           path: |
             eval_report.json
             eval_report.md
+            eval_diff.md
             eval_compare.md
 
   docker:

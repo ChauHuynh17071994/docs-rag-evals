@@ -1,0 +1,311 @@
+{
+ "backend": "extractive",
+ "k": 4,
+ "metrics": {
+  "recall@k": 0.897,
+  "mrr": 0.856,
+  "answer_match": 0.69,
+  "citation_valid": 1.0,
+  "cites_gold": 0.92,
+  "refusal_acc": 0.818
+ },
+ "rows": [
+  {
+   "id": "q01",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q02",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q03",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q04",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q05",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q06",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q07",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": true
+  },
+  {
+   "id": "q08",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q09",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q10",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q11",
+   "answerable": true,
+   "answered": false,
+   "hit": false,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": false
+  },
+  {
+   "id": "q12",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q13",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q14",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q15",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q16",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": false,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q17",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q18",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q19",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q20",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": false,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "q21",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "u01",
+   "answerable": false,
+   "answered": false,
+   "hit": false,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": true
+  },
+  {
+   "id": "u02",
+   "answerable": false,
+   "answered": true,
+   "hit": false,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": false
+  },
+  {
+   "id": "u03",
+   "answerable": false,
+   "answered": false,
+   "hit": false,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": true
+  },
+  {
+   "id": "u04",
+   "answerable": false,
+   "answered": true,
+   "hit": false,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": false
+  },
+  {
+   "id": "s01",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "s02",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "s03",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": true,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "s04",
+   "answerable": true,
+   "answered": false,
+   "hit": false,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": false
+  },
+  {
+   "id": "s05",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": false,
+   "cites_gold": true,
+   "refusal_ok": true
+  },
+  {
+   "id": "s06",
+   "answerable": true,
+   "answered": false,
+   "hit": false,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": false
+  },
+  {
+   "id": "s07",
+   "answerable": true,
+   "answered": true,
+   "hit": true,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": true
+  },
+  {
+   "id": "s08",
+   "answerable": true,
+   "answered": false,
+   "hit": true,
+   "match": false,
+   "cites_gold": false,
+   "refusal_ok": false
+  }
+ ]
+}

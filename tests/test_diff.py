@@ -51,3 +51,20 @@ def test_added_and_removed_questions_are_listed():
     result = diff(before, after)
     assert result["removed"] == [before["rows"][0]["id"]]
     assert "Questions removed" in to_markdown(result, before, after)
+
+
+def test_snapshot_is_compact_and_diffs_like_the_full_report():
+    from evals.diff import snapshot
+
+    report = _report()
+    compact = snapshot(report)
+    assert "answer" not in compact["rows"][0] and "avg_latency_ms" not in compact["metrics"]
+    assert diff(compact, report)["flips"] == []
+
+
+def test_committed_baseline_has_no_regressions():
+    """The default offline config must not lose any question the baseline gets right."""
+    from evals.diff import load
+
+    result = diff(load("evals/baseline.json"), _report())
+    assert result["regressions"] == 0, result["flips"]
