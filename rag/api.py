@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
+from .conversation import get_condenser
 from .index import Index
 from .llm import get_llm
 from .observability import configure_logging, request_context
@@ -53,6 +54,11 @@ class AskRequest(BaseModel):
     sources: list[str] | None = Field(
         default=None, description="only search these documents, e.g. ['travel-policy.md']"
     )
+    history: list[str] | None = Field(
+        default=None,
+        max_length=20,
+        description="earlier user questions of the conversation, oldest first",
+    )
 
 
 class AskResponse(BaseModel):
@@ -68,6 +74,7 @@ class AskResponse(BaseModel):
     request_id: str | None = None
     coverage: float | None = None
     refusal_reason: str | None = None
+    condensed_question: str | None = None
     timings: dict[str, float] = Field(default_factory=dict)
     usage: dict[str, int | float] = Field(default_factory=dict)
 
@@ -88,8 +95,14 @@ def get_pipeline() -> RagPipeline:
     reranker = LexicalReranker() if os.environ.get("RAG_RERANK") == "1" else None
     rewriter = get_rewriter(os.environ.get("RAG_REWRITE", "none"))
     min_coverage = float(os.environ.get("RAG_MIN_COVERAGE", "0"))
+    condenser = get_condenser(os.environ.get("RAG_CONDENSER", "rules"))
     return RagPipeline(
-        index, get_llm(), reranker=reranker, rewriter=rewriter, min_coverage=min_coverage
+        index,
+        get_llm(),
+        reranker=reranker,
+        rewriter=rewriter,
+        min_coverage=min_coverage,
+        condenser=condenser,
     )
 
 
@@ -123,13 +136,14 @@ def health() -> dict:
         "reranker": pipeline.reranker.name if pipeline.reranker else None,
         "rewriter": pipeline.rewriter.name if pipeline.rewriter else None,
         "min_coverage": pipeline.min_coverage,
+        "condenser": pipeline.condenser.name if pipeline.condenser else None,
     }
 
 
 @app.post("/ask", response_model=AskResponse)
 def ask(body: AskRequest, request: Request) -> AskResponse:
     try:
-        result = get_pipeline().ask(body.question, sources=body.sources)
+        result = get_pipeline().ask(body.question, sources=body.sources, history=body.history)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     data = asdict(result)
@@ -143,6 +157,7 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
         usage=meta.get("usage", {}),
         coverage=meta.get("coverage"),
         refusal_reason=meta.get("refusal_reason"),
+        condensed_question=meta.get("condensed_question"),
         **data,
     )
     log.info(

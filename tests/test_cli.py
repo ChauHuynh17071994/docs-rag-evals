@@ -45,3 +45,22 @@ def test_ask_source_flag_and_unknown_source(capsys):
     body = json.loads(capsys.readouterr().out)
     assert all(cid.startswith("leave-policy.md") for cid in body["retrieved"])
     assert main(["ask", "--source", "nope.md", "anything"]) == 2
+
+
+def test_chat_keeps_the_conversation(monkeypatch, capsys):
+    import io
+
+    questions = "What is the daily allowance for trips abroad?\nAnd for domestic trips?\n"
+    monkeypatch.setattr("sys.stdin", io.StringIO(questions))
+    assert main(["chat"]) == 0
+    out = capsys.readouterr().out
+    assert "52 euros" in out and "26 euros" in out
+    assert "(as: And for domestic trips? daily allowance abroad)" in out
+
+
+def test_ask_history_flag_and_condense_off(capsys):
+    args = ["ask", "--json", "--history", "Who approves a purchase of 20,000 euros?", "And above 50,000?"]
+    main(args)
+    assert "condensed_question" in json.loads(capsys.readouterr().out)["meta"]
+    main(["--condense", "none", *args])
+    assert "condensed_question" not in json.loads(capsys.readouterr().out)["meta"]

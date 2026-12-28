@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from .bm25 import stems
+from .conversation import Condenser
 from .index import Hit, Index
 from .llm import LLM, REFUSAL, Usage, generate
 from .rerank import Reranker
@@ -51,6 +52,7 @@ class RagPipeline:
         candidates: int = 20,
         rewriter: Rewriter | None = None,
         min_coverage: float = 0.0,
+        condenser: Condenser | None = None,
     ) -> None:
         self.index = index
         self.llm = llm
@@ -61,6 +63,7 @@ class RagPipeline:
         self.candidates = candidates
         self.rewriter = rewriter
         self.min_coverage = min_coverage
+        self.condenser = condenser
 
     def retrieve(self, question: str, sources: list[str] | None = None) -> list[Hit]:
         """Retrieve for ``question`` (already rewritten, if a rewriter is configured)."""
@@ -82,12 +85,25 @@ class RagPipeline:
         seen = {t for h in hits for t in stems(f"{h.chunk.title} {h.chunk.text}")}
         return sum(t in seen for t in terms) / len(terms)
 
-    def ask(self, question: str, sources: list[str] | None = None) -> Answer:
-        """Answer ``question``; ``sources`` limits retrieval to those document names."""
+    def ask(
+        self, question: str, sources: list[str] | None = None, history: list[str] | None = None
+    ) -> Answer:
+        """Answer ``question``.
+
+        ``sources`` limits retrieval to those document names. ``history`` holds the earlier
+        user questions of a conversation, oldest first; with a condenser configured, a
+        follow-up is rewritten into a standalone question that is used for retrieval and
+        generation. Without a condenser the history is ignored.
+        """
         start = time.perf_counter()
         timings: dict[str, float] = {}
-        query = self.rewriter.rewrite(question) if self.rewriter else question
-        timings["rewrite_ms"] = _ms_since(start)
+        standalone = question
+        if history and self.condenser is not None:
+            standalone = self.condenser.condense(question, history)
+            timings["condense_ms"] = _ms_since(start)
+        t = time.perf_counter()
+        query = self.rewriter.rewrite(standalone) if self.rewriter else standalone
+        timings["rewrite_ms"] = _ms_since(t)
         t = time.perf_counter()
         hits = self.retrieve(query, sources)
         timings["retrieve_ms"] = _ms_since(t)
@@ -103,7 +119,9 @@ class RagPipeline:
             "timings": timings,
             "usage": asdict(Usage()),
         }
-        if query != question:
+        if standalone != question:
+            meta["condensed_question"] = standalone
+        if query != standalone:
             meta["rewritten_query"] = query
         if sources:
             meta["sources"] = sorted(sources)
@@ -118,7 +136,7 @@ class RagPipeline:
             return self._result(question, REFUSAL, [], retrieved, top, start, meta)
 
         t = time.perf_counter()
-        text, usage = generate(self.llm, question, [h.chunk for h in hits])
+        text, usage = generate(self.llm, standalone, [h.chunk for h in hits])
         timings["generate_ms"] = _ms_since(t)
         meta["usage"] = asdict(usage)
         if text.strip() == REFUSAL:

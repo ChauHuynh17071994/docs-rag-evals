@@ -1,4 +1,4 @@
-"""Command line interface: ``rag ingest``, ``rag ask``, ``rag explain``, ``rag eval``."""
+"""Command line interface: ``rag ingest``, ``rag ask``, ``rag chat``, ``rag explain``, ``rag eval``."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import sys
 from dataclasses import asdict
 
+from .conversation import get_condenser
 from .index import RETRIEVERS, Index
 from .llm import get_llm
 from .pipeline import RagPipeline
@@ -27,6 +28,7 @@ def _pipeline(args: argparse.Namespace) -> RagPipeline:
         reranker=LexicalReranker() if args.rerank else None,
         rewriter=get_rewriter(args.rewrite),
         min_coverage=args.min_coverage,
+        condenser=get_condenser(args.condense),
     )
 
 
@@ -55,14 +57,18 @@ def main(argv: list[str] | None = None) -> int:
         help="rewrite short queries (<= 3 terms) before retrieval",
     )
     parser.add_argument("--min-score", type=float, default=1.5, help="BM25 refusal threshold")
-    parser.add_argument(
-        "--min-similarity", type=float, default=0.22, help="dense cosine refusal threshold"
-    )
+    parser.add_argument("--min-similarity", type=float, default=0.22, help="dense cosine refusal threshold")
     parser.add_argument(
         "--min-coverage",
         type=float,
         default=float(os.environ.get("RAG_MIN_COVERAGE", "0")),
         help="refuse when less than this share of query terms appears in the retrieved chunks",
+    )
+    parser.add_argument(
+        "--condense",
+        choices=["none", "rules", "claude"],
+        default=os.environ.get("RAG_CONDENSER", "rules"),
+        help="rewrite follow-up questions into standalone ones using the conversation history",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -78,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument(
         "--source", action="append", help="only search this document (repeatable), e.g. travel-policy.md"
     )
+
+    ask.add_argument("--history", action="append", help="an earlier question (repeatable, oldest first)")
+
+    chat = sub.add_parser("chat", help="answer questions from stdin, one per line, as one conversation")
+    chat.add_argument("--json", action="store_true", help="print one answer object per line")
 
     explain = sub.add_parser("explain", help="show which query terms drive the top retrieved chunks")
     explain.add_argument("question")
@@ -108,11 +119,28 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "ask":
         try:
-            answer = _pipeline(args).ask(args.question, sources=args.source)
+            answer = _pipeline(args).ask(args.question, sources=args.source, history=args.history)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         print(json.dumps(asdict(answer), indent=2) if args.json else answer.text)
+        return 0
+
+    if args.command == "chat":
+        pipeline = _pipeline(args)
+        history: list[str] = []
+        for line in sys.stdin:
+            question = line.strip()
+            if not question:
+                continue
+            answer = pipeline.ask(question, history=history)
+            if args.json:
+                print(json.dumps(asdict(answer)))
+            else:
+                condensed = answer.meta.get("condensed_question")
+                print(f"> {question}" + (f"\n  (as: {condensed})" if condensed else ""))
+                print(answer.text)
+            history.append(question)
         return 0
 
     if args.command == "explain":

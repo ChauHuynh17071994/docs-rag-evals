@@ -128,3 +128,14 @@ def test_ask_with_sources_filter_and_unknown_source():
     bad = client.post("/ask", json={"question": "Laptop theft?", "sources": ["missing.md"]})
     assert bad.status_code == 400 and "missing.md" in bad.json()["detail"]
     assert "it-security.md" in client.get("/health").json()["sources"]
+
+
+def test_ask_condenses_a_follow_up_with_history():
+    first = "What is the daily allowance for trips abroad?"
+    alone = client.post("/ask", json={"question": "And for domestic trips?"}).json()
+    body = client.post("/ask", json={"question": "And for domestic trips?", "history": [first]}).json()
+    assert alone["condensed_question"] is None
+    assert "allowance" in body["condensed_question"]
+    assert "travel-policy.md#2" in body["retrieved"]
+    assert "26 euros" in body["answer"]
+    assert "condense_ms" in body["timings"]
