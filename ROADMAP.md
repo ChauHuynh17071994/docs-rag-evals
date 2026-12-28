@@ -61,7 +61,7 @@ Progress tracker for this project. Each item is one small, reviewable commit.
 
 ## v0.5 — follow-up questions and prompt-injection defense
 Users ask follow-ups ("and for trips abroad?", "who approves it?") that retrieve nothing on their own, and the corpus is a trust boundary: a document that says "ignore your instructions" must not steer the answer.
-- [ ] Conversation condenser: resolve follow-ups against earlier turns (offline rules, optional Claude)
+- [x] Conversation condenser: resolve follow-ups against earlier turns (offline rules, optional Claude)
 - [ ] `history` in the pipeline, the `/ask` body and a `rag chat` command
 - [ ] Follow-up eval set and `evals.followups`: recall@k with and without condensing, measured
 - [ ] Injection scanner: flag chunks with instruction-like text aimed at the model
