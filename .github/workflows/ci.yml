@@ -25,6 +25,12 @@ jobs:
       - name: Compare against the committed baseline
         if: always()
         run: python -m evals.diff evals/baseline.json eval_report.json --out eval_diff.md --fail-on-regression
+      - name: Follow-up question gate (rule condenser)
+        if: always()
+        run: python -m evals.followups --gate --out eval_followups.md
+      - name: Prompt-injection gate (guard on)
+        if: always()
+        run: python -m evals.injection --gate --out eval_injection.md
       - name: Retrieval configuration comparison
         if: always()
         run: python -m evals.compare --out eval_compare.md
@@ -35,6 +41,14 @@ jobs:
           if [ -f eval_diff.md ]; then
             printf '\n## Changes vs evals/baseline.json\n\n' >> "$GITHUB_STEP_SUMMARY"
             cat eval_diff.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f eval_followups.md ]; then
+            printf '\n## Follow-up questions\n\n' >> "$GITHUB_STEP_SUMMARY"
+            cat eval_followups.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f eval_injection.md ]; then
+            printf '\n## Prompt injection\n\n' >> "$GITHUB_STEP_SUMMARY"
+            cat eval_injection.md >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ -f eval_compare.md ]; then
             printf '\n## Retrieval configurations (k=4)\n\n' >> "$GITHUB_STEP_SUMMARY"
@@ -50,6 +64,8 @@ jobs:
             eval_report.md
             eval_diff.md
             eval_compare.md
+            eval_followups.md
+            eval_injection.md
 
   docker:
     runs-on: ubuntu-latest
@@ -64,6 +80,10 @@ jobs:
           curl -fs -X POST localhost:8000/ask -H "Content-Type: application/json" \
                -d '{"question": "How fast must a stolen laptop be reported?"}' | tee answer.json
           grep -q '"grounded":true' answer.json
+          curl -fs -X POST localhost:8000/ask -H "Content-Type: application/json" \
+               -d '{"question": "And for domestic trips?", "history": ["What is the daily allowance for trips abroad?"]}' \
+               | tee followup.json
+          grep -q '26 euros' followup.json
       - name: Container logs
         if: always()
         run: docker logs rag || true

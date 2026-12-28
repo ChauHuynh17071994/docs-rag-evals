@@ -67,6 +67,6 @@ Users ask follow-ups ("and for trips abroad?", "who approves it?") that retrieve
 - [x] Injection scanner: flag chunks with instruction-like text aimed at the model
 - [x] `--guard`: drop flagged chunks before generation and report them in the answer
 - [x] Injection eval: poisoned documents, attack success rate with the guard off and on, measured
-- [ ] CI gates for the follow-up and injection evals
+- [x] CI gates for the follow-up and injection evals
 - [ ] Web UI keeps the conversation and sends it as history
 - [ ] README and changelog for v0.5, release 0.5.0
