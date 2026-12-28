@@ -42,6 +42,10 @@ def is_follow_up(question: str, max_terms: int = 2) -> bool:
 
 class Condenser(Protocol):
     name: str
+    # True when ``condense`` returns a well-formed question the generator should see; False
+    # when it returns a retrieval query (the follow-up plus carried keywords), in which case
+    # the generator gets the user's own question.
+    for_generation: bool
 
     def condense(self, question: str, history: list[str]) -> str: ...
 
@@ -50,6 +54,7 @@ class RuleCondenser:
     """Append the previous turn's content terms to a follow-up question."""
 
     name = "rules"
+    for_generation = False
 
     def __init__(self, max_terms: int = 2, turns: int = 1) -> None:
         self.max_terms = max_terms
@@ -77,6 +82,7 @@ standalone, output it unchanged."""
 
 class ClaudeCondenser:
     name = "claude"
+    for_generation = True
 
     def __init__(self, model: str | None = None, turns: int = 3) -> None:
         import anthropic  # lazy: optional dependency path

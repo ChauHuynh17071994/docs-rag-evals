@@ -92,14 +92,16 @@ class RagPipeline:
 
         ``sources`` limits retrieval to those document names. ``history`` holds the earlier
         user questions of a conversation, oldest first; with a condenser configured, a
-        follow-up is rewritten into a standalone question that is used for retrieval and
-        generation. Without a condenser the history is ignored.
+        follow-up is rewritten into a standalone query for retrieval (and for generation
+        when the condenser produces a full question). Without a condenser the history is ignored.
         """
         start = time.perf_counter()
         timings: dict[str, float] = {}
-        standalone = question
+        standalone = generation_question = question
         if history and self.condenser is not None:
             standalone = self.condenser.condense(question, history)
+            if self.condenser.for_generation:
+                generation_question = standalone
             timings["condense_ms"] = _ms_since(start)
         t = time.perf_counter()
         query = self.rewriter.rewrite(standalone) if self.rewriter else standalone
@@ -136,7 +138,7 @@ class RagPipeline:
             return self._result(question, REFUSAL, [], retrieved, top, start, meta)
 
         t = time.perf_counter()
-        text, usage = generate(self.llm, standalone, [h.chunk for h in hits])
+        text, usage = generate(self.llm, generation_question, [h.chunk for h in hits])
         timings["generate_ms"] = _ms_since(t)
         meta["usage"] = asdict(usage)
         if text.strip() == REFUSAL:
