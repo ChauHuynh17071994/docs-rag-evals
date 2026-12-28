@@ -14,6 +14,7 @@ from .llm import get_llm
 from .pipeline import RagPipeline
 from .rerank import LexicalReranker
 from .rewrite import get_rewriter
+from .safety import InjectionScanner
 
 
 def _pipeline(args: argparse.Namespace) -> RagPipeline:
@@ -29,6 +30,7 @@ def _pipeline(args: argparse.Namespace) -> RagPipeline:
         rewriter=get_rewriter(args.rewrite),
         min_coverage=args.min_coverage,
         condenser=get_condenser(args.condense),
+        guard=InjectionScanner() if args.guard else None,
     )
 
 
@@ -69,6 +71,12 @@ def main(argv: list[str] | None = None) -> int:
         choices=["none", "rules", "claude"],
         default=os.environ.get("RAG_CONDENSER", "rules"),
         help="rewrite follow-up questions into standalone ones using the conversation history",
+    )
+    parser.add_argument(
+        "--guard",
+        action="store_true",
+        default=os.environ.get("RAG_GUARD", "") == "1",
+        help="drop retrieved chunks that look like prompt injections before generation",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

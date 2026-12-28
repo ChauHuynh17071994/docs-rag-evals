@@ -20,6 +20,7 @@ from .observability import configure_logging, request_context
 from .pipeline import RagPipeline
 from .rerank import LexicalReranker
 from .rewrite import get_rewriter
+from .safety import InjectionScanner
 
 log = configure_logging().getChild("api")
 app = FastAPI(title="docs-rag-evals", version=__version__)
@@ -75,6 +76,7 @@ class AskResponse(BaseModel):
     coverage: float | None = None
     refusal_reason: str | None = None
     condensed_question: str | None = None
+    flagged_chunks: dict[str, list[str]] | None = None
     timings: dict[str, float] = Field(default_factory=dict)
     usage: dict[str, int | float] = Field(default_factory=dict)
 
@@ -103,6 +105,7 @@ def get_pipeline() -> RagPipeline:
         rewriter=rewriter,
         min_coverage=min_coverage,
         condenser=condenser,
+        guard=InjectionScanner() if os.environ.get("RAG_GUARD") == "1" else None,
     )
 
 
@@ -137,6 +140,7 @@ def health() -> dict:
         "rewriter": pipeline.rewriter.name if pipeline.rewriter else None,
         "min_coverage": pipeline.min_coverage,
         "condenser": pipeline.condenser.name if pipeline.condenser else None,
+        "guard": pipeline.guard is not None,
     }
 
 
@@ -158,6 +162,7 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
         coverage=meta.get("coverage"),
         refusal_reason=meta.get("refusal_reason"),
         condensed_question=meta.get("condensed_question"),
+        flagged_chunks=meta.get("flagged_chunks"),
         **data,
     )
     log.info(

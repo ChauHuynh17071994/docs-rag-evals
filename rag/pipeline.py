@@ -12,6 +12,7 @@ from .index import Hit, Index
 from .llm import LLM, REFUSAL, Usage, generate
 from .rerank import Reranker
 from .rewrite import Rewriter
+from .safety import InjectionScanner
 
 
 def _ms_since(start: float) -> float:
@@ -53,6 +54,7 @@ class RagPipeline:
         rewriter: Rewriter | None = None,
         min_coverage: float = 0.0,
         condenser: Condenser | None = None,
+        guard: InjectionScanner | None = None,
     ) -> None:
         self.index = index
         self.llm = llm
@@ -64,6 +66,7 @@ class RagPipeline:
         self.rewriter = rewriter
         self.min_coverage = min_coverage
         self.condenser = condenser
+        self.guard = guard
 
     def retrieve(self, question: str, sources: list[str] | None = None) -> list[Hit]:
         """Retrieve for ``question`` (already rewritten, if a rewriter is configured)."""
@@ -109,6 +112,18 @@ class RagPipeline:
         t = time.perf_counter()
         hits = self.retrieve(query, sources)
         timings["retrieve_ms"] = _ms_since(t)
+        flagged: dict[str, list[str]] = {}
+        if self.guard is not None:
+            # Drop chunks that address the model before they can reach the prompt. The
+            # thresholds below then see only the clean evidence, so a question whose only
+            # evidence was poisoned is refused.
+            t = time.perf_counter()
+            flagged = {
+                cid: sorted({f.rule for f in findings})
+                for cid, findings in self.guard.flagged([h.chunk for h in hits]).items()
+            }
+            hits = [h for h in hits if h.chunk.id not in flagged]
+            timings["guard_ms"] = _ms_since(t)
         top = max((h.score for h in hits), default=0.0)
         top_dense = max((h.dense for h in hits), default=0.0)
         retrieved = [h.chunk.id for h in hits]
@@ -127,6 +142,8 @@ class RagPipeline:
             meta["rewritten_query"] = query
         if sources:
             meta["sources"] = sorted(sources)
+        if self.guard is not None:
+            meta["flagged_chunks"] = flagged
 
         # Weak evidence from every retriever: refuse without spending an LLM call.
         if top < self.min_score and top_dense < self.min_similarity:
