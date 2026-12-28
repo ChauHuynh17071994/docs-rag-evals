@@ -64,7 +64,7 @@ Users ask follow-ups ("and for trips abroad?", "who approves it?") that retrieve
 - [x] Conversation condenser: resolve follow-ups against earlier turns (offline rules, optional Claude)
 - [x] `history` in the pipeline, the `/ask` body and a `rag chat` command
 - [x] Follow-up eval set and `evals.followups`: recall@k with and without condensing, measured
-- [ ] Injection scanner: flag chunks with instruction-like text aimed at the model
+- [x] Injection scanner: flag chunks with instruction-like text aimed at the model
 - [ ] `--guard`: drop flagged chunks before generation and report them in the answer
 - [ ] Injection eval: poisoned documents, attack success rate with the guard off and on, measured
 - [ ] CI gates for the follow-up and injection evals
