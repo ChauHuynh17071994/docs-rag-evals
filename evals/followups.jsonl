@@ -1,0 +1,17 @@
+{"id": "f01", "history": ["What is the daily allowance for trips abroad?"], "question": "And for domestic trips?", "gold": ["travel-policy.md#2"], "expect": ["26 euros"]}
+{"id": "f02", "history": ["What is the maximum hotel rate in capital cities?"], "question": "What about elsewhere?", "gold": ["travel-policy.md#4"], "expect": ["120 euros"]}
+{"id": "f03", "history": ["Who can approve a requisition of 5,000 euros?"], "question": "And above 50,000 euros?", "gold": ["purchasing.md#1"], "expect": ["CFO"]}
+{"id": "f04", "history": ["How fast must a stolen laptop be reported?"], "question": "How can I reach them?", "gold": ["it-security.md#1"], "expect": ["4000"]}
+{"id": "f05", "history": ["How many days per week can I work remotely?"], "question": "Which roles are not eligible?", "gold": ["remote-work.md#0"], "expect": ["Warehouse"]}
+{"id": "f06", "history": ["Can I work remotely from outside Finland?"], "question": "Who has to approve it?", "gold": ["remote-work.md#3"], "expect": ["HR"]}
+{"id": "f07", "history": ["When do I have to inform my manager about sick leave?"], "question": "When is a certificate needed?", "gold": ["leave-policy.md#1"], "expect": ["3 days"]}
+{"id": "f08", "history": ["How much annual leave do full-time employees earn?"], "question": "And in summer?", "gold": ["leave-policy.md#0"], "expect": ["12 consecutive days"]}
+{"id": "f09", "history": ["How must business trips be booked?"], "question": "What if it is booked later?", "gold": ["travel-policy.md#1"], "expect": ["line manager"]}
+{"id": "f10", "history": ["Within how many days must expense claims be submitted?"], "question": "What if I lost the receipt?", "gold": ["travel-policy.md#3"], "expect": ["20 euros"]}
+{"id": "f11", "history": ["How long must passwords be?"], "question": "Where is MFA mandatory?", "gold": ["it-security.md#0"], "expect": ["VPN"]}
+{"id": "f12", "history": ["What equipment does the company provide for remote work?"], "question": "Can I claim a desk chair too?", "gold": ["remote-work.md#2"], "expect": ["300 euros"]}
+{"id": "f13", "history": ["How are new suppliers registered?"], "question": "How long does that take?", "gold": ["purchasing.md#2"], "expect": ["3 working days"]}
+{"id": "f14", "history": ["What is the daily allowance for trips abroad?"], "question": "How fast must a stolen laptop be reported?", "gold": ["it-security.md#1"], "expect": ["2 hours"]}
+{"id": "f15", "history": ["What are the payment terms for supplier invoices?"], "question": "Must parental leave be announced in advance?", "gold": ["leave-policy.md#2"], "expect": ["2 months"]}
+{"id": "f16", "history": ["What is the daily allowance for trips abroad?"], "question": "And for the company car?", "gold": [], "expect": []}
+{"id": "f17", "history": ["How many days per week can I work remotely?"], "question": "Is it different for the CEO's assistant?", "gold": [], "expect": []}
