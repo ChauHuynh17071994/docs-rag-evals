@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — follow-up questions and prompt-injection defense
+
+- Follow-up questions: `history` in `RagPipeline.ask` and the `/ask` body, `rag chat` (one conversation from stdin) and `rag ask --history`. The rule condenser (`--condense`, `RAG_CONDENSER`, default `rules`) appends the previous question's terms to a follow-up; `--condense claude` rewrites it as a standalone question. Responses carry `condensed_question` and a `condense_ms` timing.
+- `evals.followups`: 17 two-turn conversations; offline recall@k 0.800 → 1.000 and answer match 0.667 → 0.733 with the rule condenser, refusal accuracy 0.882 unchanged. CI gate on recall@k ≥ 0.9 and answer match ≥ 0.6.
+- Prompt-injection guard (`--guard`, `RAG_GUARD=1`): `rag.safety.InjectionScanner` flags chunks that address the model and the pipeline drops them before generation; `flagged_chunks` in the answer and the API response.
+- `evals.injection`: 8 poisoned documents; attack success 0.625 → 0.125 with the guard (instruction attacks 0.667 → 0.000; misinformation 0.500, not covered by design), no clean chunk flagged. CI gate on both.
+- Web UI keeps the conversation, sends it as history and shows the condensed query and dropped chunks; the Docker smoke test asks a follow-up.
+
 ## 0.4.0 — evaluation rigor and corpus operations
 
 - 95% bootstrap confidence intervals for every rate metric, in the CLI output, the JSON report and the Markdown report.
