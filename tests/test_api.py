@@ -87,6 +87,7 @@ def test_ui_is_served_at_root():
     assert "text/html" in response.headers["content-type"]
     assert 'fetch("ask"' in response.text
     assert 'id="source"' in response.text and "refusal_reason" in response.text
+    assert all(key in response.text for key in ("history", "condensed_question", "flagged_chunks"))
 
 
 def test_chunk_endpoint():
