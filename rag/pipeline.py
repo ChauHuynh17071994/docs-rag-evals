@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import time
 from dataclasses import asdict, dataclass, field
@@ -67,6 +69,25 @@ class RagPipeline:
         self.min_coverage = min_coverage
         self.condenser = condenser
         self.guard = guard
+
+    def fingerprint(self) -> str:
+        """Hash of everything besides the question that changes an answer (for caching)."""
+        config = {
+            "llm": self.llm.name,
+            "k": self.k,
+            "min_score": self.min_score,
+            "min_similarity": self.min_similarity,
+            "min_coverage": self.min_coverage,
+            "retriever": self.index.retriever,
+            "reranker": self.reranker.name if self.reranker else None,
+            "candidates": self.candidates,
+            "rewriter": self.rewriter.name if self.rewriter else None,
+            "condenser": self.condenser.name if self.condenser else None,
+            "guard": self.guard is not None,
+            "documents": self.index.hashes,
+            "chunks": len(self.index.chunks),
+        }
+        return hashlib.sha256(json.dumps(config, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
     def retrieve(self, question: str, sources: list[str] | None = None) -> list[Hit]:
         """Retrieve for ``question`` (already rewritten, if a rewriter is configured)."""

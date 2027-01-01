@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
+from .cache import AnswerCache, cache_key
 from .conversation import get_condenser
 from .index import Index
 from .llm import get_llm
@@ -79,6 +80,7 @@ class AskResponse(BaseModel):
     flagged_chunks: dict[str, list[str]] | None = None
     timings: dict[str, float] = Field(default_factory=dict)
     usage: dict[str, int | float] = Field(default_factory=dict)
+    cached: bool = False
 
 
 @lru_cache(maxsize=1)
@@ -108,6 +110,18 @@ def get_pipeline() -> RagPipeline:
         guard=InjectionScanner() if os.environ.get("RAG_GUARD") == "1" else None,
     )
 
+
+@lru_cache(maxsize=1)
+def get_cache() -> AnswerCache | None:
+    """Answer cache sized by ``RAG_CACHE_SIZE`` (0 or unset: off), entries live ``RAG_CACHE_TTL`` s."""
+    size = int(os.environ.get("RAG_CACHE_SIZE", "0"))
+    if size <= 0:
+        return None
+    return AnswerCache(max_size=size, ttl_s=float(os.environ.get("RAG_CACHE_TTL", "3600")))
+
+
+COUNTERS = {"answers": 0, "refusals": 0, "grounded": 0}
+STARTED = time.time()
 
 STATIC = Path(__file__).parent / "static"
 
@@ -141,24 +155,57 @@ def health() -> dict:
         "min_coverage": pipeline.min_coverage,
         "condenser": pipeline.condenser.name if pipeline.condenser else None,
         "guard": pipeline.guard is not None,
+        "cache_size": cache.max_size if (cache := get_cache()) is not None else 0,
+    }
+
+
+@app.get("/metrics")
+def metrics() -> dict:
+    """Answer counters since startup and the answer cache state."""
+    cache = get_cache()
+    return {
+        "uptime_s": round(time.time() - STARTED, 1),
+        **COUNTERS,
+        "cache": cache.snapshot() if cache is not None else None,
     }
 
 
 @app.post("/ask", response_model=AskResponse)
 def ask(body: AskRequest, request: Request) -> AskResponse:
-    try:
-        result = get_pipeline().ask(body.question, sources=body.sources, history=body.history)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    start = time.perf_counter()
+    pipeline = get_pipeline()
+    cache = get_cache()
+    key = result = None
+    if cache is not None:
+        key = cache_key(body.question, body.history, body.sources, pipeline.fingerprint())
+        result = cache.get(key)
+    cached = result is not None
+    if result is None:
+        try:
+            result = pipeline.ask(body.question, sources=body.sources, history=body.history)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if cache is not None:
+            cache.put(key, result)
+    COUNTERS["answers"] += 1
+    COUNTERS["refusals"] += result.refused
+    COUNTERS["grounded"] += result.grounded
     data = asdict(result)
     data["answer"] = data.pop("text")
     meta = data.pop("meta")
     data.pop("question")
+    timings, usage = meta.get("timings", {}), meta.get("usage", {})
+    if cached:
+        # Report what this request cost, not what the original one did.
+        data["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
+        timings = {"cache_ms": data["latency_ms"]}
+        usage = {**usage, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
     response = AskResponse(
         grounded=result.grounded,
         request_id=getattr(request.state, "request_id", None),
-        timings=meta.get("timings", {}),
-        usage=meta.get("usage", {}),
+        timings=timings,
+        usage=usage,
+        cached=cached,
         coverage=meta.get("coverage"),
         refusal_reason=meta.get("refusal_reason"),
         condensed_question=meta.get("condensed_question"),
@@ -174,7 +221,8 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
             "citations": len(result.citations),
             "invalid_citations": len(result.invalid_citations),
             "top_score": result.top_score,
-            "latency_ms": result.latency_ms,
+            "latency_ms": response.latency_ms,
+            "cached": cached,
             **response.timings,
             **response.usage,
         },

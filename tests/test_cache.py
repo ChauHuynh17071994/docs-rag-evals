@@ -58,3 +58,8 @@ def test_snapshot_reports_hit_rate():
 def test_rejects_zero_size():
     with pytest.raises(ValueError):
         AnswerCache(max_size=0)
+
+
+def test_an_empty_cache_is_still_truthy():
+    # Callers write ``if cache:`` meaning "caching is on"; an empty cache must not read as off.
+    assert AnswerCache()

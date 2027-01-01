@@ -140,3 +140,47 @@ def test_ask_condenses_a_follow_up_with_history():
     assert "travel-policy.md#2" in body["retrieved"]
     assert "26 euros" in body["answer"]
     assert "condense_ms" in body["timings"]
+
+
+def test_answer_cache_serves_repeats_and_counts_hits(monkeypatch):
+    from rag import api
+
+    monkeypatch.setenv("RAG_CACHE_SIZE", "8")
+    api.get_cache.cache_clear()
+    try:
+        assert client.get("/health").json()["cache_size"] == 8
+        question = "How fast must a stolen laptop be reported?"
+        first = client.post("/ask", json={"question": question}).json()
+        again = client.post("/ask", json={"question": "  how fast must a STOLEN laptop be reported"}).json()
+        other = client.post("/ask", json={"question": question, "sources": ["travel-policy.md"]}).json()
+        assert first["cached"] is False and again["cached"] is True and other["cached"] is False
+        assert again["answer"] == first["answer"] and again["citations"] == first["citations"]
+        assert set(again["timings"]) == {"cache_ms"} and again["usage"]["cost_usd"] == 0.0
+        cache = client.get("/metrics").json()["cache"]
+        assert (cache["hits"], cache["misses"], cache["size"]) == (1, 2, 2)
+    finally:
+        api.get_cache.cache_clear()
+
+
+def test_cache_is_off_by_default_and_metrics_count_answers():
+    from rag import api
+
+    api.get_cache.cache_clear()
+    before = client.get("/metrics").json()
+    assert before["cache"] is None
+    client.post("/ask", json={"question": "What is the CEO's salary?"})
+    after = client.get("/metrics").json()
+    assert after["answers"] == before["answers"] + 1
+    assert after["refusals"] == before["refusals"] + 1
+
+
+def test_fingerprint_changes_with_configuration():
+    from rag.index import Index
+    from rag.llm import get_llm
+    from rag.pipeline import RagPipeline
+
+    index = Index.from_folder("data/docs")
+    base = RagPipeline(index, get_llm("extractive"))
+    assert base.fingerprint() == RagPipeline(index, get_llm("extractive")).fingerprint()
+    assert base.fingerprint() != RagPipeline(index, get_llm("extractive"), k=2).fingerprint()
+    assert base.fingerprint() != RagPipeline(index, get_llm("extractive"), min_coverage=0.3).fingerprint()
