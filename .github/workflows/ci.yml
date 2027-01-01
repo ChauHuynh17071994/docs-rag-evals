@@ -92,6 +92,15 @@ jobs:
                -d '{"question": "And for domestic trips?", "history": ["What is the daily allowance for trips abroad?"]}' \
                | tee followup.json
           grep -q '26 euros' followup.json
+          curl -fs -X POST localhost:8000/ask -H "Content-Type: application/json" -H "X-Request-ID: smoke-1" \
+               -d '{"question": "How fast must a stolen laptop be reported?"}' | tee cached.json
+          grep -q '"cached":true' cached.json
+          curl -fs -X POST localhost:8000/feedback -H "Content-Type: application/json" \
+               -d '{"request_id": "smoke-1", "rating": "up"}' | tee feedback.json
+          grep -q '"recorded"' feedback.json
+          docker exec rag test -s /data/feedback.jsonl
+          curl -fs localhost:8000/metrics | tee metrics.json
+          grep -q '"hits":1' metrics.json
       - name: Container logs
         if: always()
         run: docker logs rag || true

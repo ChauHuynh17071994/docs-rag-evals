@@ -17,13 +17,19 @@ COPY rag/ rag/
 COPY data/ data/
 RUN pip install --no-deps . \
     && python -m rag.cli --docs data/docs ingest --out /app/index.json \
-    && useradd --create-home --uid 1000 rag
+    && useradd --create-home --uid 1000 rag \
+    && mkdir /data && chown rag /data
 
 USER rag
 
 ENV RAG_INDEX=/app/index.json \
     RAG_BACKEND=extractive \
-    RAG_RETRIEVER=bm25
+    RAG_RETRIEVER=bm25 \
+    RAG_CACHE_SIZE=256 \
+    RAG_FEEDBACK_PATH=/data/feedback.jsonl
+
+# Feedback is the only state the service writes; mount a volume here to keep it.
+VOLUME ["/data"]
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
