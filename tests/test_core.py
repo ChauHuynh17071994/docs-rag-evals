@@ -208,3 +208,25 @@ def test_source_filter_turns_an_off_topic_question_into_a_refusal():
     assert not pipeline.ask(question).refused
     answer = pipeline.ask(question, sources=["it-security.md"])
     assert answer.refused and answer.meta["sources"] == ["it-security.md"]
+
+
+def test_pack_merges_short_sections_and_keeps_headings_inline():
+    from rag.chunking import chunk_markdown
+
+    doc = "# Policy\n## Booking\nBook 14 days ahead.\n## Allowance\nThe daily allowance is 52 euros.\n"
+    plain = chunk_markdown("p.md", doc)
+    packed = chunk_markdown("p.md", doc, pack=True)
+    assert len(plain) == 2 and len(packed) == 1
+    assert packed[0].id == "p.md#0"
+    assert packed[0].title == "Policy"
+    assert packed[0].text == "Booking: Book 14 days ahead. Allowance: The daily allowance is 52 euros."
+
+
+def test_pack_respects_max_chars():
+    from rag.chunking import chunk_markdown
+
+    doc = "# P\n" + "".join(f"## S{i}\nSentence number {i} is here.\n" for i in range(6))
+    packed = chunk_markdown("p.md", doc, max_chars=70, pack=True)
+    assert len(packed) > 1
+    assert all(len(c.text) <= 70 for c in packed)
+    assert packed[0].title == "P"

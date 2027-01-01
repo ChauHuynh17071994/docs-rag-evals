@@ -64,3 +64,12 @@ def test_ask_history_flag_and_condense_off(capsys):
     assert "condensed_question" in json.loads(capsys.readouterr().out)["meta"]
     main(["--condense", "none", *args])
     assert "condensed_question" not in json.loads(capsys.readouterr().out)["meta"]
+
+
+def test_ingest_pack_writes_fewer_chunks(tmp_path, capsys):
+    from rag.cli import main
+    from rag.index import Index
+
+    out = tmp_path / "packed.json"
+    assert main(["ingest", "--out", str(out), "--pack"]) == 0
+    assert len(Index.load(out).chunks) < len(Index.from_folder("data/docs").chunks)

@@ -21,8 +21,14 @@ class Chunk:
     text: str
 
 
-def chunk_markdown(source: str, markdown: str, max_chars: int = 800) -> list[Chunk]:
-    """Split a Markdown document into heading-scoped chunks."""
+def chunk_markdown(source: str, markdown: str, max_chars: int = 800, pack: bool = False) -> list[Chunk]:
+    """Split a Markdown document into heading-scoped chunks.
+
+    With ``pack`` consecutive sections are merged while the merged text stays within
+    ``max_chars``. Policy sections are short (a few sentences), so without packing the
+    chunk size is set by the headings and ``max_chars`` only splits the rare long section.
+    A packed chunk keeps each section heading inline so the heading terms stay searchable.
+    """
     sections: list[tuple[str, list[str]]] = []
     doc_title = source
     current_title = ""
@@ -45,10 +51,36 @@ def chunk_markdown(source: str, markdown: str, max_chars: int = 800) -> list[Chu
     if current_lines:
         sections.append((current_title, current_lines))
 
+    if pack:
+        return _pack(source, doc_title, sections, max_chars)
     chunks: list[Chunk] = []
     for title, lines in sections:
         for piece in _split_long(" ".join(lines), max_chars):
             chunks.append(Chunk(id=f"{source}#{len(chunks)}", source=source, title=title, text=piece))
+    return chunks
+
+
+def _pack(source: str, doc_title: str, sections: list[tuple[str, list[str]]], max_chars: int) -> list[Chunk]:
+    chunks: list[Chunk] = []
+    titles: list[str] = []
+    buf = ""
+
+    def flush() -> None:
+        nonlocal buf, titles
+        if buf:
+            title = titles[0] if len(titles) == 1 else doc_title
+            chunks.append(Chunk(id=f"{source}#{len(chunks)}", source=source, title=title, text=buf))
+        buf, titles = "", []
+
+    for title, lines in sections:
+        heading = title.split(" > ", 1)[1] if " > " in title else ""
+        for piece in _split_long(" ".join(lines), max_chars):
+            text = f"{heading}: {piece}" if heading else piece
+            if buf and len(buf) + len(text) + 1 > max_chars:
+                flush()
+            buf = f"{buf} {text}".strip()
+            titles.append(title)
+    flush()
     return chunks
 
 
@@ -69,9 +101,9 @@ def _split_long(text: str, max_chars: int) -> list[str]:
     return pieces
 
 
-def load_corpus(folder: str | Path, max_chars: int = 800) -> list[Chunk]:
+def load_corpus(folder: str | Path, max_chars: int = 800, pack: bool = False) -> list[Chunk]:
     """Chunk every Markdown file in a folder, in a deterministic order."""
     chunks: list[Chunk] = []
     for path in sorted(Path(folder).glob("*.md")):
-        chunks.extend(chunk_markdown(path.name, path.read_text(encoding="utf-8"), max_chars))
+        chunks.extend(chunk_markdown(path.name, path.read_text(encoding="utf-8"), max_chars, pack))
     return chunks

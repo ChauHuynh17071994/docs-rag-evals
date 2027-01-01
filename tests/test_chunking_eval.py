@@ -24,3 +24,12 @@ def test_smaller_chunks_mean_more_chunks_and_a_row_per_config():
     table = to_markdown(results)
     assert table.splitlines()[0].startswith("| retriever | max_chars | chunks")
     assert len(table.splitlines()) == 4
+
+
+def test_packing_reduces_the_chunk_count_at_large_sizes():
+    results = ablate(
+        "data/docs", "evals/dataset.jsonl", sizes=(800,), retrievers=("bm25",), packing=(False, True)
+    )
+    (plain_name, _, plain), (packed_name, _, packed) = results
+    assert (plain_name, packed_name) == ("bm25", "bm25 + pack")
+    assert packed["chunks"] < plain["chunks"]

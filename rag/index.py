@@ -69,13 +69,13 @@ class Index:
         self._dense = DenseIndex(texts, embedder or HashingEmbedder()) if retriever != "bm25" else None
 
     @classmethod
-    def from_folder(cls, folder: str | Path, max_chars: int = 800, **kwargs) -> Index:
+    def from_folder(cls, folder: str | Path, max_chars: int = 800, pack: bool = False, **kwargs) -> Index:
         hashes = {p.name: content_hash(p.read_text(encoding="utf-8")) for p in Path(folder).glob("*.md")}
-        return cls(load_corpus(folder, max_chars), hashes=hashes, **kwargs)
+        return cls(load_corpus(folder, max_chars, pack), hashes=hashes, **kwargs)
 
     @classmethod
     def update_from_folder(
-        cls, previous: Index, folder: str | Path, max_chars: int = 800, **kwargs
+        cls, previous: Index, folder: str | Path, max_chars: int = 800, pack: bool = False, **kwargs
     ) -> tuple[Index, IngestReport]:
         """Rebuild ``previous`` against ``folder``, re-chunking only documents whose hash changed.
 
@@ -97,7 +97,7 @@ class Index:
                 chunks.extend(by_source[path.name])
                 continue
             (report.changed if path.name in by_source else report.added).append(path.name)
-            chunks.extend(chunk_markdown(path.name, text, max_chars))
+            chunks.extend(chunk_markdown(path.name, text, max_chars, pack))
         report.removed = sorted(set(by_source) - set(hashes))
         return cls(chunks, hashes=hashes, **kwargs), report
 

@@ -17,6 +17,7 @@ Metrics per (retriever, max_chars):
 Usage::
 
     python -m evals.chunking                   # default sizes, bm25 and hybrid
+    python -m evals.chunking --pack            # also merge short sections up to max_chars
     python -m evals.chunking --sizes 300 600 --out chunking.md
 """
 
@@ -43,9 +44,15 @@ def is_evidence(text: str, expect: list[str]) -> bool:
 
 
 def evaluate_size(
-    docs: str, dataset: list[dict], max_chars: int, retriever: str = "bm25", k: int = 4, backend=None
+    docs: str,
+    dataset: list[dict],
+    max_chars: int,
+    retriever: str = "bm25",
+    k: int = 4,
+    backend=None,
+    pack: bool = False,
 ) -> dict:
-    index = Index.from_folder(docs, max_chars=max_chars, retriever=retriever)
+    index = Index.from_folder(docs, max_chars=max_chars, pack=pack, retriever=retriever)
     pipeline = RagPipeline(index, get_llm(backend), k=k)
     hits, rrs, matches, refusals = [], [], [], []
     for item in dataset:
@@ -86,11 +93,17 @@ def ablate(
     retrievers=RETRIEVERS,
     k: int = 4,
     backend: str | None = None,
+    packing=(False,),
 ) -> list[tuple[str, int, dict]]:
     data = load_dataset(dataset)
     return [
-        (retriever, size, evaluate_size(docs, data, size, retriever, k, backend))
+        (
+            f"{retriever} + pack" if pack else retriever,
+            size,
+            evaluate_size(docs, data, size, retriever, k, backend, pack),
+        )
         for retriever in retrievers
+        for pack in packing
         for size in sizes
     ]
 
@@ -114,10 +127,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-k", type=int, default=4)
     parser.add_argument("--sizes", type=int, nargs="+", default=list(SIZES))
     parser.add_argument("--retriever", action="append", choices=["bm25", "dense", "hybrid"])
+    parser.add_argument(
+        "--pack", action="store_true", help="also run with consecutive sections packed up to max_chars"
+    )
     parser.add_argument("--out", help="write the Markdown table to this file")
     args = parser.parse_args(argv)
 
-    results = ablate(args.docs, args.dataset, args.sizes, args.retriever or RETRIEVERS, args.k, args.backend)
+    packing = (False, True) if args.pack else (False,)
+    results = ablate(
+        args.docs, args.dataset, args.sizes, args.retriever or RETRIEVERS, args.k, args.backend, packing
+    )
     table = to_markdown(results)
     print(table, end="")
     if args.out:

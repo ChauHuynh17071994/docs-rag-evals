@@ -85,6 +85,8 @@ def main(argv: list[str] | None = None) -> int:
     ingest.add_argument(
         "--update", action="store_true", help="reuse chunks of unchanged documents from an existing --out"
     )
+    ingest.add_argument("--max-chars", type=int, default=800, help="maximum chunk length")
+    ingest.add_argument("--pack", action="store_true", help="merge consecutive short sections up to --max-chars")
 
     ask = sub.add_parser("ask", help="answer one question")
     ask.add_argument("question")
@@ -117,10 +119,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "ingest":
         if args.update and os.path.exists(args.out):
-            index, report = Index.update_from_folder(Index.load(args.out), args.docs)
+            index, report = Index.update_from_folder(
+                Index.load(args.out), args.docs, max_chars=args.max_chars, pack=args.pack
+            )
             print(f"Documents: {report.summary()}")
         else:
-            index = Index.from_folder(args.docs)
+            index = Index.from_folder(args.docs, max_chars=args.max_chars, pack=args.pack)
         index.save(args.out)
         print(f"Indexed {len(index.chunks)} chunks -> {args.out}")
         return 0
