@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
+
+SUFFIXES = (".md", ".txt", ".html", ".htm")
 
 HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 
@@ -101,9 +104,89 @@ def _split_long(text: str, max_chars: int) -> list[str]:
     return pieces
 
 
+class _HtmlToMarkdown(HTMLParser):
+    """Keep headings and block text of an HTML page; drop scripts, styles and navigation."""
+
+    SKIP = {"script", "style", "nav", "header", "footer", "head"}
+    BLOCKS = {"p", "li", "td", "th", "div", "section", "article", "br", "tr", "blockquote", "pre"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.lines: list[str] = []
+        self._buf: list[str] = []
+        self._heading: int | None = None
+        self._skip = 0
+
+    def _flush(self) -> None:
+        text = " ".join("".join(self._buf).split())
+        if text:
+            self.lines.append(f"{'#' * self._heading} {text}" if self._heading else text)
+        self._buf = []
+
+    def handle_starttag(self, tag, attrs) -> None:
+        if tag in self.SKIP:
+            self._skip += 1
+        elif re.fullmatch(r"h[1-6]", tag):
+            self._flush()
+            self._heading = int(tag[1])
+        elif tag in self.BLOCKS:
+            self._flush()
+
+    def handle_endtag(self, tag) -> None:
+        if tag in self.SKIP:
+            self._skip = max(0, self._skip - 1)
+        elif re.fullmatch(r"h[1-6]", tag):
+            self._flush()
+            self._heading = None
+        elif tag in self.BLOCKS:
+            self._flush()
+
+    def handle_data(self, data) -> None:
+        if not self._skip:
+            self._buf.append(data)
+
+    def close(self) -> None:
+        super().close()
+        self._flush()
+
+
+def html_to_markdown(html: str) -> str:
+    parser = _HtmlToMarkdown()
+    parser.feed(html)
+    parser.close()
+    return "\n".join(parser.lines) + "\n"
+
+
+def text_to_markdown(name: str, text: str) -> str:
+    """Plain text has no headings: the first line becomes the title when it is short."""
+    lines = [line.rstrip() for line in text.splitlines()]
+    first = next((line for line in lines if line.strip()), "")
+    if first and len(first) <= 80 and not first.endswith("."):
+        lines.remove(first)
+        return f"# {first.strip()}\n" + "\n".join(lines)
+    return f"# {Path(name).stem}\n" + "\n".join(lines)
+
+
+def read_document(path: str | Path) -> str:
+    """Read a supported document as Markdown."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    suffix = path.suffix.lower()
+    if suffix in (".html", ".htm"):
+        return html_to_markdown(text)
+    if suffix == ".txt":
+        return text_to_markdown(path.name, text)
+    return text
+
+
+def document_paths(folder: str | Path) -> list[Path]:
+    """Supported documents in ``folder`` (Markdown, plain text, HTML), in a deterministic order."""
+    return sorted(p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in SUFFIXES)
+
+
 def load_corpus(folder: str | Path, max_chars: int = 800, pack: bool = False) -> list[Chunk]:
-    """Chunk every Markdown file in a folder, in a deterministic order."""
+    """Chunk every supported document in a folder, in a deterministic order."""
     chunks: list[Chunk] = []
-    for path in sorted(Path(folder).glob("*.md")):
-        chunks.extend(chunk_markdown(path.name, path.read_text(encoding="utf-8"), max_chars, pack))
+    for path in document_paths(folder):
+        chunks.extend(chunk_markdown(path.name, read_document(path), max_chars, pack))
     return chunks

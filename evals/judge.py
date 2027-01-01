@@ -22,7 +22,7 @@ from rag.bm25 import stems
 from rag.chunking import Chunk
 from rag.llm import format_context
 
-CITATION = re.compile(r"\[[^\[\]]+?\.md#\d+\]")
+CITATION = re.compile(r"\[[^\[\]]+?\.(?:md|txt|html?)#\d+\]")
 SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
 

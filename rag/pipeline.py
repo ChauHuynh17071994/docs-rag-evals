@@ -19,7 +19,7 @@ def _ms_since(start: float) -> float:
     return round((time.perf_counter() - start) * 1000, 3)
 
 
-CITATION = re.compile(r"\[([^\[\]]+?\.md#\d+)\]")
+CITATION = re.compile(r"\[([^\[\]]+?\.(?:md|txt|html?)#\d+)\]")
 
 
 @dataclass

@@ -36,7 +36,7 @@ def _pipeline(args: argparse.Namespace) -> RagPipeline:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="rag", description=__doc__)
-    parser.add_argument("--docs", default="data/docs", help="folder of Markdown documents")
+    parser.add_argument("--docs", default="data/docs", help="folder of documents (.md, .txt, .html)")
     parser.add_argument("--index", help="prebuilt index.json (skips chunking)")
     parser.add_argument("--backend", choices=["extractive", "claude"], help="LLM backend")
     parser.add_argument("-k", type=int, default=4, help="chunks to retrieve")

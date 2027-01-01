@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .bm25 import BM25
-from .chunking import Chunk, chunk_markdown, load_corpus
+from .chunking import Chunk, chunk_markdown, document_paths, load_corpus, read_document
 from .embeddings import DenseIndex, Embedder, HashingEmbedder
 
 RETRIEVERS = ("bm25", "dense", "hybrid")
@@ -70,7 +70,7 @@ class Index:
 
     @classmethod
     def from_folder(cls, folder: str | Path, max_chars: int = 800, pack: bool = False, **kwargs) -> Index:
-        hashes = {p.name: content_hash(p.read_text(encoding="utf-8")) for p in Path(folder).glob("*.md")}
+        hashes = {p.name: content_hash(p.read_text(encoding="utf-8")) for p in document_paths(folder)}
         return cls(load_corpus(folder, max_chars, pack), hashes=hashes, **kwargs)
 
     @classmethod
@@ -88,16 +88,15 @@ class Index:
             by_source.setdefault(chunk.source, []).append(chunk)
         chunks: list[Chunk] = []
         hashes: dict[str, str] = {}
-        for path in sorted(Path(folder).glob("*.md")):
-            text = path.read_text(encoding="utf-8")
-            digest = content_hash(text)
+        for path in document_paths(folder):
+            digest = content_hash(path.read_text(encoding="utf-8"))
             hashes[path.name] = digest
             if previous.hashes.get(path.name) == digest and path.name in by_source:
                 report.unchanged.append(path.name)
                 chunks.extend(by_source[path.name])
                 continue
             (report.changed if path.name in by_source else report.added).append(path.name)
-            chunks.extend(chunk_markdown(path.name, text, max_chars, pack))
+            chunks.extend(chunk_markdown(path.name, read_document(path), max_chars, pack))
         report.removed = sorted(set(by_source) - set(hashes))
         return cls(chunks, hashes=hashes, **kwargs), report
 
