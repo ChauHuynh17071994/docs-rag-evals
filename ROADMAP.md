@@ -76,7 +76,7 @@ Chunk size was fixed at 800 characters without ever being measured, every repeat
 - [x] `evals.chunking`: evidence recall@k per chunk size (gold = chunk that contains the expected phrases), measured
 - [x] Section packing: merge consecutive short sections up to `max_chars` (measured: sections average ~155 chars, so `max_chars` >= 400 changed nothing)
 - [x] Plain-text and HTML ingest next to Markdown (stdlib parser, same chunk ids)
-- [ ] Answer cache: LRU with TTL keyed by question, history, sources and pipeline config
+- [x] Answer cache: LRU with TTL keyed by question, history, sources and pipeline config
 - [ ] Cache in the API (`RAG_CACHE_SIZE`), `cached` flag in `/ask` and hit/miss counters in `/metrics`
 - [ ] `POST /feedback`: rating and comment per request id, appended to a JSON-lines file
 - [ ] `rag feedback`: summary of the feedback file (helpful rate, most downvoted questions)
