@@ -78,7 +78,7 @@ Chunk size was fixed at 800 characters without ever being measured, every repeat
 - [x] Plain-text and HTML ingest next to Markdown (stdlib parser, same chunk ids)
 - [x] Answer cache: LRU with TTL keyed by question, history, sources and pipeline config
 - [x] Cache in the API (`RAG_CACHE_SIZE`), `cached` flag in `/ask` and hit/miss counters in `/metrics`
-- [ ] `POST /feedback`: rating and comment per request id, appended to a JSON-lines file
+- [x] `POST /feedback`: rating and comment per request id, appended to a JSON-lines file
 - [ ] `rag feedback`: summary of the feedback file (helpful rate, most downvoted questions)
 - [ ] Web UI: helpful / not helpful buttons that post to `/feedback`
 - [ ] CI runs the chunking ablation and publishes it in the job summary

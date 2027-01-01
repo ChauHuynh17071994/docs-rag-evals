@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .cache import AnswerCache, cache_key
 from .conversation import get_condenser
+from .feedback import FeedbackStore, RecentAnswers
 from .index import Index
 from .llm import get_llm
 from .observability import configure_logging, request_context
@@ -120,7 +122,19 @@ def get_cache() -> AnswerCache | None:
     return AnswerCache(max_size=size, ttl_s=float(os.environ.get("RAG_CACHE_TTL", "3600")))
 
 
-COUNTERS = {"answers": 0, "refusals": 0, "grounded": 0}
+COUNTERS = {"answers": 0, "refusals": 0, "grounded": 0, "feedback_up": 0, "feedback_down": 0}
+RECENT = RecentAnswers()
+
+
+@lru_cache(maxsize=1)
+def get_feedback_store() -> FeedbackStore:
+    return FeedbackStore(os.environ.get("RAG_FEEDBACK_PATH", "feedback.jsonl"))
+
+
+class FeedbackRequest(BaseModel):
+    request_id: str = Field(min_length=1, max_length=100, description="X-Request-ID of the /ask call")
+    rating: Literal["up", "down"]
+    comment: str | None = Field(default=None, max_length=1000)
 STARTED = time.time()
 
 STATIC = Path(__file__).parent / "static"
@@ -212,6 +226,17 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
         flagged_chunks=meta.get("flagged_chunks"),
         **data,
     )
+    if response.request_id:
+        RECENT.add(
+            response.request_id,
+            {
+                "question": body.question,
+                "answer": response.answer,
+                "refused": response.refused,
+                "citations": response.citations,
+                "backend": response.backend,
+            },
+        )
     log.info(
         "answer",
         extra={
@@ -228,3 +253,17 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
         },
     )
     return response
+
+
+@app.post("/feedback")
+def feedback(body: FeedbackRequest) -> dict:
+    """Record a rating for an answer this server gave, identified by its request id."""
+    shown = RECENT.get(body.request_id)
+    if shown is None:
+        raise HTTPException(status_code=404, detail=f"no recent answer with request id {body.request_id}")
+    entry = get_feedback_store().append(
+        {"request_id": body.request_id, "rating": body.rating, "comment": body.comment, **shown}
+    )
+    COUNTERS[f"feedback_{body.rating}"] += 1
+    log.info("feedback", extra={"rating": body.rating, "refused": shown["refused"]})
+    return {"status": "recorded", "ts": entry["ts"]}
