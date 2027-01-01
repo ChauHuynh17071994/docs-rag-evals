@@ -1,4 +1,4 @@
-"""Command line interface: ``rag ingest``, ``rag ask``, ``rag chat``, ``rag explain``, ``rag eval``."""
+"""Command line interface: ``rag ingest|ask|chat|explain|feedback|eval``."""
 
 from __future__ import annotations
 
@@ -102,6 +102,11 @@ def main(argv: list[str] | None = None) -> int:
     chat = sub.add_parser("chat", help="answer questions from stdin, one per line, as one conversation")
     chat.add_argument("--json", action="store_true", help="print one answer object per line")
 
+    fb = sub.add_parser("feedback", help="summarise ratings collected by POST /feedback")
+    fb.add_argument("--path", default=os.environ.get("RAG_FEEDBACK_PATH", "feedback.jsonl"))
+    fb.add_argument("--top", type=int, default=5, help="how many downvoted questions to list")
+    fb.add_argument("--json", action="store_true", help="print the summary as JSON")
+
     explain = sub.add_parser("explain", help="show which query terms drive the top retrieved chunks")
     explain.add_argument("question")
 
@@ -155,6 +160,32 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"> {question}" + (f"\n  (as: {condensed})" if condensed else ""))
                 print(answer.text)
             history.append(question)
+        return 0
+
+    if args.command == "feedback":
+        from .feedback import load, summarise
+
+        summary = summarise(load(args.path), top=args.top)
+        if args.json:
+            print(json.dumps(summary, indent=2))
+            return 0
+        if not summary["n"]:
+            print(f"no feedback in {args.path}")
+            return 0
+
+        def pct(value: float | None) -> str:
+            return "n/a" if value is None else f"{value:.1%}"
+
+        print(f"ratings: {summary['n']} ({summary['up']} up, {summary['down']} down)")
+        overall, answered = pct(summary["helpful_rate"]), pct(summary["helpful_rate_answered"])
+        refused = pct(summary["helpful_rate_refused"])
+        print(f"helpful: {overall} overall, {answered} answered, {refused} refused")
+        if summary["most_downvoted"]:
+            print("most downvoted:")
+            for row in summary["most_downvoted"]:
+                print(f"  {row['down']:>3}  {row['question']}")
+        for comment in summary["comments"]:
+            print(f"  comment: {comment}")
         return 0
 
     if args.command == "explain":

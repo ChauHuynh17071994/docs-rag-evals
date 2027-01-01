@@ -73,3 +73,26 @@ def test_ingest_pack_writes_fewer_chunks(tmp_path, capsys):
     out = tmp_path / "packed.json"
     assert main(["ingest", "--out", str(out), "--pack"]) == 0
     assert len(Index.load(out).chunks) < len(Index.from_folder("data/docs").chunks)
+
+
+def test_feedback_summary(tmp_path, capsys):
+    import json
+
+    from rag.cli import main
+
+    path = tmp_path / "feedback.jsonl"
+    assert main(["feedback", "--path", str(path)]) == 0
+    assert "no feedback" in capsys.readouterr().out
+    rows = [
+        {"rating": "up", "question": "Laptop theft?", "refused": False},
+        {"rating": "down", "question": "Parking fee?", "refused": True, "comment": "we have a policy"},
+        {"rating": "down", "question": "parking fee?", "refused": True},
+    ]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert main(["feedback", "--path", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "ratings: 3 (1 up, 2 down)" in out
+    assert "100.0% answered, 0.0% refused" in out
+    assert "2  parking fee?" in out and "comment: we have a policy" in out
+    assert main(["feedback", "--path", str(path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["helpful_rate"] == 0.333
