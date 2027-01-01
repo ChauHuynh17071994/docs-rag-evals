@@ -70,3 +70,15 @@ Users ask follow-ups ("and for trips abroad?", "who approves it?") that retrieve
 - [x] CI gates for the follow-up and injection evals
 - [x] Web UI keeps the conversation and sends it as history
 - [x] README and changelog for v0.5, release 0.5.0
+
+## v0.6 — chunking ablation, answer cache and user feedback
+Chunk size was fixed at 800 characters without ever being measured, every repeated question pays for retrieval and generation again, and there is no way for users to say an answer was wrong.
+- [ ] `evals.chunking`: evidence recall@k per chunk size (gold = chunk that contains the expected phrases), measured
+- [ ] Plain-text and HTML ingest next to Markdown (stdlib parser, same chunk ids)
+- [ ] Answer cache: LRU with TTL keyed by question, history, sources and pipeline config
+- [ ] Cache in the API (`RAG_CACHE_SIZE`), `cached` flag in `/ask` and hit/miss counters in `/metrics`
+- [ ] `POST /feedback`: rating and comment per request id, appended to a JSON-lines file
+- [ ] `rag feedback`: summary of the feedback file (helpful rate, most downvoted questions)
+- [ ] Web UI: helpful / not helpful buttons that post to `/feedback`
+- [ ] CI runs the chunking ablation and publishes it in the job summary
+- [ ] README and changelog for v0.6, release 0.6.0
