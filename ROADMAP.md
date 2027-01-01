@@ -74,7 +74,7 @@ Users ask follow-ups ("and for trips abroad?", "who approves it?") that retrieve
 ## v0.6 — chunking ablation, answer cache and user feedback
 Chunk size was fixed at 800 characters without ever being measured, every repeated question pays for retrieval and generation again, and there is no way for users to say an answer was wrong.
 - [x] `evals.chunking`: evidence recall@k per chunk size (gold = chunk that contains the expected phrases), measured
-- [ ] Section packing: merge consecutive short sections up to `max_chars` (measured: sections average ~155 chars, so `max_chars` >= 400 changed nothing)
+- [x] Section packing: merge consecutive short sections up to `max_chars` (measured: sections average ~155 chars, so `max_chars` >= 400 changed nothing)
 - [ ] Plain-text and HTML ingest next to Markdown (stdlib parser, same chunk ids)
 - [ ] Answer cache: LRU with TTL keyed by question, history, sources and pipeline config
 - [ ] Cache in the API (`RAG_CACHE_SIZE`), `cached` flag in `/ask` and hit/miss counters in `/metrics`

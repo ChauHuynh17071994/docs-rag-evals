@@ -86,7 +86,9 @@ def main(argv: list[str] | None = None) -> int:
         "--update", action="store_true", help="reuse chunks of unchanged documents from an existing --out"
     )
     ingest.add_argument("--max-chars", type=int, default=800, help="maximum chunk length")
-    ingest.add_argument("--pack", action="store_true", help="merge consecutive short sections up to --max-chars")
+    ingest.add_argument(
+        "--pack", action="store_true", help="merge consecutive short sections up to --max-chars"
+    )
 
     ask = sub.add_parser("ask", help="answer one question")
     ask.add_argument("question")
