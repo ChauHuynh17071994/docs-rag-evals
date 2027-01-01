@@ -81,5 +81,5 @@ Chunk size was fixed at 800 characters without ever being measured, every repeat
 - [x] `POST /feedback`: rating and comment per request id, appended to a JSON-lines file
 - [x] `rag feedback`: summary of the feedback file (helpful rate, most downvoted questions)
 - [x] Web UI: helpful / not helpful buttons that post to `/feedback`
-- [ ] CI runs the chunking ablation and publishes it in the job summary
+- [x] CI runs the chunking ablation and publishes it in the job summary
 - [ ] README and changelog for v0.6, release 0.6.0

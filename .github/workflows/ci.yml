@@ -34,6 +34,9 @@ jobs:
       - name: Retrieval configuration comparison
         if: always()
         run: python -m evals.compare --out eval_compare.md
+      - name: Chunk-size ablation
+        if: always()
+        run: python -m evals.chunking --pack --out eval_chunking.md
       - name: Publish reports to job summary
         if: always()
         run: |
@@ -54,6 +57,10 @@ jobs:
             printf '\n## Retrieval configurations (k=4)\n\n' >> "$GITHUB_STEP_SUMMARY"
             cat eval_compare.md >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f eval_chunking.md ]; then
+            printf '\n## Chunk size (k=4)\n\n' >> "$GITHUB_STEP_SUMMARY"
+            cat eval_chunking.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload eval reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -66,6 +73,7 @@ jobs:
             eval_compare.md
             eval_followups.md
             eval_injection.md
+            eval_chunking.md
 
   docker:
     runs-on: ubuntu-latest
