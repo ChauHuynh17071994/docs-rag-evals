@@ -31,6 +31,8 @@
   .examples { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
   .question { font-weight:600; margin-bottom:6px; }
   .bar { display:flex; justify-content:space-between; align-items:center; margin-top:20px; color:var(--muted); font-size:.85rem; }
+  .feedback { display:flex; align-items:center; gap:6px; margin-top:12px; color:var(--muted); font-size:.85rem; }
+  .feedback button { background:transparent; color:var(--accent); border:1px solid var(--line); padding:2px 10px; font-size:.85rem; }
   .bar button { background:transparent; color:var(--accent); border:1px solid var(--line); padding:4px 10px; font-size:.85rem; }
 </style>
 </head>
@@ -100,6 +102,7 @@ async function render(question, r) {
   const t = r.timings || {};
   for (const label of [
     r.refused ? `refused${r.refusal_reason ? ` (${r.refusal_reason.replace("_", " ")})` : ""}` : (r.grounded ? "grounded" : "not grounded"),
+    r.cached ? "cached" : null,
     r.condensed_question ? `searched as: ${r.condensed_question}` : null,
     r.flagged_chunks && Object.keys(r.flagged_chunks).length ? `dropped as injection: ${Object.keys(r.flagged_chunks).join(", ")}` : null,
     r.coverage != null ? `query coverage: ${Math.round(r.coverage * 100)}%` : null,
@@ -116,7 +119,27 @@ async function render(question, r) {
     if (res.ok) { const c = await res.json(); d.append(el("blockquote", null, `${c.title}\n\n${c.text}`)); }
     card.append(d);
   }
+  if (r.request_id) card.append(feedbackRow(r.request_id));
   return card;
+}
+
+function feedbackRow(requestId) {
+  const row = el("div", "feedback", "Was this helpful?");
+  const send = async (rating) => {
+    for (const b of row.querySelectorAll("button")) b.disabled = true;
+    const comment = rating === "down" ? (prompt("What was wrong? (optional)") || null) : null;
+    try {
+      const res = await fetch("feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: requestId, rating, comment }) });
+      row.replaceChildren(res.ok ? "Thanks for the feedback." : `Feedback failed: HTTP ${res.status}`);
+    } catch (err) {
+      row.replaceChildren(`Feedback failed: ${err.message}`);
+    }
+  };
+  for (const [label, rating] of [["Yes", "up"], ["No", "down"]]) {
+    const b = el("button", null, label); b.type = "button"; b.onclick = () => send(rating); row.append(b);
+  }
+  return row;
 }
 </script>
 </body>

@@ -80,6 +80,6 @@ Chunk size was fixed at 800 characters without ever being measured, every repeat
 - [x] Cache in the API (`RAG_CACHE_SIZE`), `cached` flag in `/ask` and hit/miss counters in `/metrics`
 - [x] `POST /feedback`: rating and comment per request id, appended to a JSON-lines file
 - [x] `rag feedback`: summary of the feedback file (helpful rate, most downvoted questions)
-- [ ] Web UI: helpful / not helpful buttons that post to `/feedback`
+- [x] Web UI: helpful / not helpful buttons that post to `/feedback`
 - [ ] CI runs the chunking ablation and publishes it in the job summary
 - [ ] README and changelog for v0.6, release 0.6.0
