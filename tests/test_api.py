@@ -85,7 +85,7 @@ def test_ui_is_served_at_root():
     response = client.get("/")
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert 'fetch("ask"' in response.text
+    assert 'fetch("ask/stream"' in response.text
     assert 'id="source"' in response.text and "refusal_reason" in response.text
     assert all(key in response.text for key in ("history", "condensed_question", "flagged_chunks"))
     assert 'fetch("feedback"' in response.text and "request_id" in response.text
