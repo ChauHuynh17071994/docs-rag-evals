@@ -43,6 +43,24 @@ class Answer:
         return not self.refused and bool(self.citations) and not self.invalid_citations
 
 
+@dataclass
+class Prepared:
+    """Everything decided before generation: the context, or a refusal that needs no LLM call."""
+
+    question: str
+    generation_question: str
+    hits: list[Hit]
+    retrieved: list[str]
+    top: float
+    start: float
+    meta: dict
+    refusal: Answer | None = None
+
+    @property
+    def context(self):
+        return [h.chunk for h in self.hits]
+
+
 class RagPipeline:
     def __init__(
         self,
@@ -114,6 +132,20 @@ class RagPipeline:
     ) -> Answer:
         """Answer ``question``.
 
+        Runs :meth:`prepare`, calls the LLM when there is evidence, then :meth:`finish`.
+        """
+        prepared = self.prepare(question, sources=sources, history=history)
+        if prepared.refusal is not None:
+            return prepared.refusal
+        t = time.perf_counter()
+        text, usage = generate(self.llm, prepared.generation_question, prepared.context)
+        return self.finish(prepared, text, usage, _ms_since(t))
+
+    def prepare(
+        self, question: str, sources: list[str] | None = None, history: list[str] | None = None
+    ) -> Prepared:
+        """Condense, rewrite, retrieve, guard and check the evidence for ``question``.
+
         ``sources`` limits retrieval to those document names. ``history`` holds the earlier
         user questions of a conversation, oldest first; with a condenser configured, a
         follow-up is rewritten into a standalone query for retrieval (and for generation
@@ -166,22 +198,26 @@ class RagPipeline:
         if self.guard is not None:
             meta["flagged_chunks"] = flagged
 
+        prepared = Prepared(question, generation_question, hits, retrieved, top, start, meta)
         # Weak evidence from every retriever: refuse without spending an LLM call.
         if top < self.min_score and top_dense < self.min_similarity:
             meta["refusal_reason"] = "weak_evidence"
-            return self._result(question, REFUSAL, [], retrieved, top, start, meta)
+            prepared.refusal = self._result(question, REFUSAL, [], retrieved, top, start, meta)
         # Strong score but most of the question is absent from the evidence: refuse too.
-        if coverage < self.min_coverage:
+        elif coverage < self.min_coverage:
             meta["refusal_reason"] = "low_coverage"
-            return self._result(question, REFUSAL, [], retrieved, top, start, meta)
+            prepared.refusal = self._result(question, REFUSAL, [], retrieved, top, start, meta)
+        return prepared
 
-        t = time.perf_counter()
-        text, usage = generate(self.llm, generation_question, [h.chunk for h in hits])
-        timings["generate_ms"] = _ms_since(t)
+    def finish(self, prepared: Prepared, text: str, usage: Usage, generate_ms: float) -> Answer:
+        """Validate the citations of a generated ``text`` and build the answer."""
+        meta = prepared.meta
+        meta["timings"]["generate_ms"] = generate_ms
         meta["usage"] = asdict(usage)
         if text.strip() == REFUSAL:
             meta["refusal_reason"] = "model"
-        return self._result(question, text, retrieved, retrieved, top, start, meta)
+        p = prepared
+        return self._result(p.question, text, p.retrieved, p.retrieved, p.top, p.start, meta)
 
     def _result(self, question, text, allowed, retrieved, top, start, meta) -> Answer:
         cited = list(dict.fromkeys(CITATION.findall(text)))

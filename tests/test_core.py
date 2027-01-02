@@ -230,3 +230,29 @@ def test_pack_respects_max_chars():
     assert len(packed) > 1
     assert all(len(c.text) <= 70 for c in packed)
     assert packed[0].title == "P"
+
+
+def test_prepare_and_finish_match_ask():
+    from rag.index import Index
+    from rag.llm import ExtractiveLLM, generate
+    from rag.pipeline import RagPipeline
+
+    pipeline = RagPipeline(Index.from_folder("data/docs"), ExtractiveLLM())
+    question = "How fast must a stolen laptop be reported?"
+    prepared = pipeline.prepare(question)
+    assert prepared.refusal is None and prepared.context
+    text, usage = generate(pipeline.llm, prepared.generation_question, prepared.context)
+    split = pipeline.finish(prepared, text, usage, 0.1)
+    whole = pipeline.ask(question)
+    assert (split.text, split.citations, split.retrieved) == (whole.text, whole.citations, whole.retrieved)
+    assert split.meta["timings"]["generate_ms"] == 0.1
+
+
+def test_prepare_refuses_weak_evidence_without_generation():
+    from rag.index import Index
+    from rag.llm import ExtractiveLLM
+    from rag.pipeline import RagPipeline
+
+    prepared = RagPipeline(Index.from_folder("data/docs"), ExtractiveLLM()).prepare("zebra quantum saxophone")
+    assert prepared.refusal is not None
+    assert prepared.refusal.refused and prepared.refusal.meta["refusal_reason"] == "weak_evidence"
