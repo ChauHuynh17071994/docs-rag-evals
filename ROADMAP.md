@@ -90,7 +90,7 @@ The API is open to anyone who can reach it, one client can use all of it, answer
 - [x] Per-key rate limit: token bucket (`RAG_RATE_LIMIT` requests per minute), 429 with `Retry-After`
 - [x] Prometheus text format at `/metrics?format=prometheus` (answers, refusals, cache, feedback, request latency histogram)
 - [x] `rag feedback --export`: downvoted questions as candidate eval rows (JSON lines, gold fields empty for review)
-- [ ] `evals.load`: concurrent load test against the app, p50/p95 latency and throughput, measured
+- [x] `evals.load`: concurrent load test against the app, p50/p95 latency and throughput, measured
 - [ ] `POST /ask/stream`: server-sent events with the answer in pieces, then the final metadata
 - [ ] Web UI sends the API key and renders the streamed answer
 - [ ] README and changelog for v0.7, release 0.7.0

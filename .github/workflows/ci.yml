@@ -37,6 +37,9 @@ jobs:
       - name: Chunk-size ablation
         if: always()
         run: python -m evals.chunking --pack --out eval_chunking.md
+      - name: Load test (in-process, offline backend)
+        if: always()
+        run: python -m evals.load --requests 300 --concurrency 8 --cache 256 --out eval_load.md
       - name: Publish reports to job summary
         if: always()
         run: |
@@ -57,6 +60,10 @@ jobs:
             printf '\n## Retrieval configurations (k=4)\n\n' >> "$GITHUB_STEP_SUMMARY"
             cat eval_compare.md >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f eval_load.md ]; then
+            printf '\n## Load test\n\n' >> "$GITHUB_STEP_SUMMARY"
+            cat eval_load.md >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ -f eval_chunking.md ]; then
             printf '\n## Chunk size (k=4)\n\n' >> "$GITHUB_STEP_SUMMARY"
             cat eval_chunking.md >> "$GITHUB_STEP_SUMMARY"
@@ -74,6 +81,7 @@ jobs:
             eval_followups.md
             eval_injection.md
             eval_chunking.md
+            eval_load.md
 
   docker:
     runs-on: ubuntu-latest
