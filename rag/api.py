@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
+from collections.abc import Iterator
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
@@ -19,6 +21,7 @@ from .conversation import get_condenser
 from .feedback import FeedbackStore, RecentAnswers
 from .index import Index
 from .llm import get_llm
+from .llm import stream as stream_answer
 from .observability import configure_logging, request_context
 from .pipeline import RagPipeline
 from .prometheus import Histogram, metric
@@ -240,6 +243,11 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if cache is not None:
             cache.put(key, result)
+    return build_response(result, body, request, cached, start)
+
+
+def build_response(result, body: AskRequest, request: Request, cached: bool, start: float) -> AskResponse:
+    """Turn a pipeline answer into the API body, count it, remember it for feedback, log it."""
     COUNTERS["answers"] += 1
     COUNTERS["refusals"] += result.refused
     COUNTERS["grounded"] += result.grounded
@@ -287,11 +295,77 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
             "top_score": result.top_score,
             "latency_ms": response.latency_ms,
             "cached": cached,
+            "streamed": getattr(request.state, "streamed", False),
             **response.timings,
             **response.usage,
         },
     )
     return response
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@app.post("/ask/stream", dependencies=PROTECTED)
+def ask_stream(body: AskRequest, request: Request) -> StreamingResponse:
+    """Server-sent events: ``context``, then ``delta`` pieces of the answer, then ``done``.
+
+    ``done`` carries the same body as ``/ask``, with citations validated on the full text.
+    Errors in the request (an unknown source) are returned as HTTP 400 before streaming starts.
+    """
+    start = time.perf_counter()
+    request.state.streamed = True
+    pipeline = get_pipeline()
+    cache = get_cache()
+    key = cached_result = prepared = None
+    if cache is not None:
+        key = cache_key(body.question, body.history, body.sources, pipeline.fingerprint())
+        cached_result = cache.get(key)
+    if cached_result is None:
+        try:
+            prepared = pipeline.prepare(body.question, sources=body.sources, history=body.history)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def events() -> Iterator[str]:
+        if cached_result is not None:
+            yield sse("context", {"retrieved": cached_result.retrieved, "cached": True})
+            yield sse("delta", {"text": cached_result.text})
+            yield sse("done", build_response(cached_result, body, request, True, start).model_dump())
+            return
+        meta = prepared.meta
+        yield sse(
+            "context",
+            {
+                "retrieved": prepared.retrieved,
+                "condensed_question": meta.get("condensed_question"),
+                "flagged_chunks": meta.get("flagged_chunks"),
+                "cached": False,
+            },
+        )
+        if prepared.refusal is not None:
+            result = prepared.refusal
+            yield sse("delta", {"text": result.text})
+        else:
+            t = time.perf_counter()
+            text_stream = stream_answer(pipeline.llm, prepared.generation_question, prepared.context)
+            for piece in text_stream:
+                yield sse("delta", {"text": piece})
+            result = pipeline.finish(prepared, text_stream.text, text_stream.usage, _ms(t))
+        if cache is not None:
+            cache.put(key, result)
+        yield sse("done", build_response(result, body, request, False, start).model_dump())
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _ms(start: float) -> float:
+    return round((time.perf_counter() - start) * 1000, 3)
 
 
 @app.post("/feedback", dependencies=PROTECTED)
