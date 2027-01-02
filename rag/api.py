@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
@@ -24,6 +24,7 @@ from .pipeline import RagPipeline
 from .rerank import LexicalReranker
 from .rewrite import get_rewriter
 from .safety import InjectionScanner
+from .security import get_api_keys, require_api_key
 
 log = configure_logging().getChild("api")
 app = FastAPI(title="docs-rag-evals", version=__version__)
@@ -170,6 +171,7 @@ def health() -> dict:
         "condenser": pipeline.condenser.name if pipeline.condenser else None,
         "guard": pipeline.guard is not None,
         "cache_size": cache.max_size if (cache := get_cache()) is not None else 0,
+        "auth": bool(get_api_keys()),
     }
 
 
@@ -184,7 +186,7 @@ def metrics() -> dict:
     }
 
 
-@app.post("/ask", response_model=AskResponse)
+@app.post("/ask", response_model=AskResponse, dependencies=[Depends(require_api_key)])
 def ask(body: AskRequest, request: Request) -> AskResponse:
     start = time.perf_counter()
     pipeline = get_pipeline()
@@ -255,7 +257,7 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
     return response
 
 
-@app.post("/feedback")
+@app.post("/feedback", dependencies=[Depends(require_api_key)])
 def feedback(body: FeedbackRequest) -> dict:
     """Record a rating for an answer this server gave, identified by its request id."""
     shown = RECENT.get(body.request_id)
