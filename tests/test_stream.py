@@ -75,3 +75,10 @@ def test_stream_uses_and_fills_the_cache(monkeypatch):
         assert client.post("/ask", json={"question": QUESTION}).json()["cached"] is True
     finally:
         api.get_cache.cache_clear()
+
+
+def test_ui_streams_and_sends_the_api_key():
+    page = client.get("/").text
+    assert 'fetch("ask/stream"' in page
+    assert 'h["X-API-Key"] = key' in page
+    assert 'id="keyrow"' in page

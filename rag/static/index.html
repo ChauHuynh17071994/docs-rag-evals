@@ -33,6 +33,9 @@
   .bar { display:flex; justify-content:space-between; align-items:center; margin-top:20px; color:var(--muted); font-size:.85rem; }
   .feedback { display:flex; align-items:center; gap:6px; margin-top:12px; color:var(--muted); font-size:.85rem; }
   .feedback button { background:transparent; color:var(--accent); border:1px solid var(--line); padding:2px 10px; font-size:.85rem; }
+  .keyrow { display:flex; align-items:center; gap:8px; margin-top:10px; color:var(--muted); font-size:.85rem; }
+  .keyrow input { flex:0 1 320px; padding:6px 10px; font-size:.85rem; }
+  .answer.streaming::after { content:"▍"; color:var(--accent); }
   .bar button { background:transparent; color:var(--accent); border:1px solid var(--line); padding:4px 10px; font-size:.85rem; }
 </style>
 </head>
@@ -45,6 +48,10 @@
     <select id="source" aria-label="Search in"><option value="">All documents</option></select>
     <button id="go" type="submit">Ask</button>
   </form>
+  <div class="keyrow" id="keyrow" hidden>
+    <label for="key">API key</label>
+    <input id="key" type="password" autocomplete="off" placeholder="this server requires an API key">
+  </div>
   <div class="examples" id="examples"></div>
   <div class="bar" id="bar" hidden><span id="turns"></span><button id="reset" type="button">New conversation</button></div>
   <div id="out"></div>
@@ -62,9 +69,47 @@ for (const q of examples) {
   $("examples").append(b);
 }
 
+// The key is kept in this browser only (localStorage can be unavailable, so every access is guarded).
+const store = {
+  get: () => { try { return localStorage.getItem("rag-api-key") || ""; } catch { return ""; } },
+  set: (v) => { try { localStorage.setItem("rag-api-key", v); } catch { /* not persisted */ } },
+};
+$("key").value = store.get();
+$("key").addEventListener("change", () => store.set($("key").value.trim()));
+
+function headers() {
+  const h = { "Content-Type": "application/json" };
+  const key = $("key").value.trim();
+  if (key) h["X-API-Key"] = key;
+  return h;
+}
+
 fetch("health").then((r) => r.ok ? r.json() : null).then((h) => {
   for (const s of (h && h.sources) || []) { const o = el("option", null, s); o.value = s; $("source").append(o); }
+  $("keyrow").hidden = !(h && h.auth);
 }).catch(() => {});
+
+// Read server-sent events from a fetch response: calls onEvent(name, data) per event.
+async function readEvents(res, onEvent) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+      let name = "message", data = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event: ")) name = line.slice(7);
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      if (data) onEvent(name, JSON.parse(data));
+    }
+  }
+}
 
 function showTurns() {
   $("bar").hidden = history.length === 0;
@@ -80,9 +125,23 @@ $("ask").addEventListener("submit", async (e) => {
   $("go").disabled = true;
   try {
     const body = { question, sources: $("source").value ? [$("source").value] : null, history: history.slice(-20) };
-    const res = await fetch("ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const res = await fetch("ask/stream", { method: "POST", headers: headers(), body: JSON.stringify(body) });
+    if (res.status === 401) { $("keyrow").hidden = false; $("key").focus(); throw new Error("API key missing or invalid"); }
+    if (res.status === 429) throw new Error(`rate limited, try again in ${res.headers.get("Retry-After") || "a few"} s`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    out.append(await render(question, await res.json()));
+    // A live card shows the answer as it arrives; the final event replaces it with the full card.
+    const live = el("div", "card");
+    live.append(el("div", "question", question));
+    const text = el("div", "answer streaming", "");
+    live.append(text);
+    out.append(live);
+    let final = null;
+    await readEvents(res, (name, data) => {
+      if (name === "delta") text.textContent += data.text;
+      else if (name === "done") final = data;
+    });
+    if (!final) throw new Error("the stream ended before the answer was complete");
+    live.replaceWith(await render(question, final));
     history.push(question);
     $("q").value = "";
   } catch (err) {
@@ -129,7 +188,7 @@ function feedbackRow(requestId) {
     for (const b of row.querySelectorAll("button")) b.disabled = true;
     const comment = rating === "down" ? (prompt("What was wrong? (optional)") || null) : null;
     try {
-      const res = await fetch("feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+      const res = await fetch("feedback", { method: "POST", headers: headers(),
         body: JSON.stringify({ request_id: requestId, rating, comment }) });
       row.replaceChildren(res.ok ? "Thanks for the feedback." : `Feedback failed: HTTP ${res.status}`);
     } catch (err) {
