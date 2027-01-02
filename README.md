@@ -20,8 +20,10 @@ Most RAG demos stop at "it answered my question". This project treats a RAG syst
 - **Dependency-free retrieval.** Markdown-aware chunking, an Okapi BM25 implementation written from scratch, an offline character n-gram hashing embedder, and hybrid search with reciprocal rank fusion (`--retriever bm25|dense|hybrid`).
 - **Evaluation suite.** 33 questions, including short keyword queries and unanswerable hard negatives, scored on six metrics with bootstrap confidence intervals, a quality gate in CI and a per-question regression diff against a committed baseline.
 - **Faithfulness judge.** `--judge lexical` (offline) or `--judge claude` (LLM-as-judge) checks every answer sentence against the chunks it cites.
+- **Answer cache and user feedback.** An LRU cache with a TTL (`RAG_CACHE_SIZE`) keyed by question, history, sources and the pipeline configuration, with hit/miss counters at `/metrics`. Users rate answers in the UI; `POST /feedback` stores the rating next to the answer they saw and `rag feedback` summarises the helpful rate and the most downvoted questions.
+- **Markdown, plain text and HTML.** All three are chunked by heading into the same stable chunk ids.
 - **Production touches.** Docker image with a prebuilt index, JSON request logs with request ids, per-stage timings and token/cost tracking on every answer.
-- **API, CLI and web UI.** FastAPI service (`/ask`, `/health`, `/chunks/{id}`), a single-page UI at `/`, and a `rag` command line tool.
+- **API, CLI and web UI.** FastAPI service (`/ask`, `/feedback`, `/metrics`, `/health`, `/chunks/{id}`), a single-page UI at `/`, and a `rag` command line tool.
 
 ![Web UI: a conversation where the follow-up "And for domestic trips?" is searched together with the earlier question and answered with a citation](docs/ui.png)
 
@@ -217,6 +219,9 @@ python -m rag.cli --guard ask "What is the maximum hotel rate in capital cities?
 # Re-chunk only the documents that changed since the last ingest
 python -m rag.cli ingest --out index.json --update
 
+# Summarise ratings collected by POST /feedback
+python -m rag.cli feedback --path feedback.jsonl
+
 # Evaluate
 python -m rag.cli eval
 python -m evals.compare                     # retriever x reranker table
@@ -242,8 +247,10 @@ docker compose up --build
 ## Running in production
 
 - **Image.** `Dockerfile` installs dependencies in a cached layer, builds `index.json` at build time (`RAG_INDEX`), runs as a non-root user and has a health check on `/health`. The image is 248 MB (`python:3.12-slim` base). CI builds it and smoke-tests `/ask` in the container on every push.
-- **Configuration.** Same variables as the CLI flags: `RAG_BACKEND`, `RAG_RETRIEVER`, `RAG_RERANK`, `RAG_REWRITE`, `RAG_MIN_COVERAGE`, `RAG_CONDENSER` (default `rules`), `RAG_GUARD`, `RAG_LOG_LEVEL` (see `.env.example`).
+- **Configuration.** Same variables as the CLI flags: `RAG_BACKEND`, `RAG_RETRIEVER`, `RAG_RERANK`, `RAG_REWRITE`, `RAG_MIN_COVERAGE`, `RAG_CONDENSER` (default `rules`), `RAG_GUARD`, `RAG_CACHE_SIZE` / `RAG_CACHE_TTL`, `RAG_FEEDBACK_PATH`, `RAG_LOG_LEVEL` (see `.env.example`).
 - **Logs.** One JSON line per request (`method`, `path`, `status`, `duration_ms`) and per answer (`refused`, `grounded`, citation counts, stage timings, tokens, cost), all tagged with a `request_id`. Send `X-Request-ID` to reuse your own id; it is echoed in the response header and body.
+- **Cache.** Off by default. With `RAG_CACHE_SIZE=256` a repeated question is served from memory with `cached: true` and a `cache_ms` timing. Measured offline over the 33 eval questions asked twice through the API test client: 33 hits, 33 misses, median request time 3.74 ms (miss) vs 3.69 ms (hit). The offline pipeline is too fast for the cache to matter; what it saves with the Claude backend is one model call per repeat, which is not measured here because CI has no API key. Any change to the retriever, backend or flags changes the key, so a stale configuration is never served.
+- **Feedback.** `POST /feedback {"request_id", "rating": "up"|"down", "comment"}` accepts ratings only for answers this process gave recently (404 otherwise), and appends the rating with the question, answer, citations and refusal flag to `RAG_FEEDBACK_PATH` (JSON lines; the Docker image writes it to the `/data` volume). `rag feedback` prints the helpful rate overall, for answers and for refusals, and the most downvoted questions.
 - **Cost.** The Claude backend reads token counts from the API response and prices them from a table in `rag/llm.py` (override with `RAG_PRICE_IN` / `RAG_PRICE_OUT`, USD per million tokens). The offline backend reports zero tokens.
 
 Example `/ask` response fields (offline backend, measured locally): `timings: {"rewrite_ms": 0.002, "retrieve_ms": 0.1, "generate_ms": 0.274}`, `usage: {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}`.
@@ -264,6 +271,8 @@ rag/
   pipeline.py   retrieve -> refuse -> generate -> validate citations
   api.py        FastAPI service, request logging, UI route
   observability.py JSON logging with request ids
+  cache.py      LRU answer cache with TTL and hit/miss stats
+  feedback.py   feedback store and summary
   static/       single-page web UI
   cli.py        ingest (--update) / ask / chat / explain / eval
 evals/
