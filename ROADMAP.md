@@ -83,3 +83,14 @@ Chunk size was fixed at 800 characters without ever being measured, every repeat
 - [x] Web UI: helpful / not helpful buttons that post to `/feedback`
 - [x] CI runs the chunking ablation and publishes it in the job summary
 - [x] README and changelog for v0.6, release 0.6.0
+
+## v0.7 — serving hardening and closing the feedback loop
+The API is open to anyone who can reach it, one client can use all of it, answers arrive only when complete, `/metrics` is JSON no scraper reads, and downvoted answers never turn into eval cases.
+- [ ] API keys: `RAG_API_KEYS` (comma-separated), `Authorization: Bearer` or `X-API-Key` on `/ask` and `/feedback`, 401 otherwise; `/health` and `/` stay open
+- [ ] Per-key rate limit: token bucket (`RAG_RATE_LIMIT` requests per minute), 429 with `Retry-After`
+- [ ] Prometheus text format at `/metrics?format=prometheus` (answers, refusals, cache, feedback, request latency histogram)
+- [ ] `rag feedback --export`: downvoted questions as candidate eval rows (JSON lines, gold fields empty for review)
+- [ ] `evals.load`: concurrent load test against the app, p50/p95 latency and throughput, measured
+- [ ] `POST /ask/stream`: server-sent events with the answer in pieces, then the final metadata
+- [ ] Web UI sends the API key and renders the streamed answer
+- [ ] README and changelog for v0.7, release 0.7.0
