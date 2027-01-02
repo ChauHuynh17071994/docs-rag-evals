@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
@@ -21,6 +21,7 @@ from .index import Index
 from .llm import get_llm
 from .observability import configure_logging, request_context
 from .pipeline import RagPipeline
+from .prometheus import Histogram, metric
 from .ratelimit import get_limiter, rate_limit
 from .rerank import LexicalReranker
 from .rewrite import get_rewriter
@@ -29,6 +30,7 @@ from .security import get_api_keys, require_api_key
 
 log = configure_logging().getChild("api")
 app = FastAPI(title="docs-rag-evals", version=__version__)
+LATENCY = Histogram()
 
 
 @app.middleware("http")
@@ -43,6 +45,7 @@ async def log_requests(request: Request, call_next):
             log.exception("request failed", extra={"method": request.method, "path": request.url.path})
             raise
         response.headers["X-Request-ID"] = rid
+        LATENCY.observe(time.perf_counter() - start, request.url.path)
         log.info(
             "request",
             extra={
@@ -178,16 +181,46 @@ def health() -> dict:
     }
 
 
-@app.get("/metrics")
-def metrics() -> dict:
-    """Answer counters since startup and the answer cache state."""
+@app.get("/metrics", response_model=None)
+def metrics(format: Literal["json", "prometheus"] = "json") -> dict | PlainTextResponse:
+    """Answer counters since startup and the answer cache state, as JSON or Prometheus text."""
     cache = get_cache()
+    limiter = get_limiter()
+    if format == "prometheus":
+        return PlainTextResponse(prometheus_text(cache, limiter), media_type=PROMETHEUS_TYPE)
     return {
         "uptime_s": round(time.time() - STARTED, 1),
         **COUNTERS,
         "cache": cache.snapshot() if cache is not None else None,
-        "rate_limited": limiter.rejected if (limiter := get_limiter()) is not None else 0,
+        "rate_limited": limiter.rejected if limiter is not None else 0,
     }
+
+
+PROMETHEUS_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+
+
+def prometheus_text(cache: AnswerCache | None, limiter) -> str:
+    lines = metric("rag_uptime_seconds", "gauge", "Seconds since the process started.", time.time() - STARTED)
+    lines += metric("rag_answers_total", "counter", "Answers returned by /ask.", COUNTERS["answers"])
+    lines += metric("rag_refusals_total", "counter", "Refused answers.", COUNTERS["refusals"])
+    lines += metric("rag_grounded_total", "counter", "Grounded answers.", COUNTERS["grounded"])
+    lines += [
+        "# HELP rag_feedback_total Ratings received by /feedback.",
+        "# TYPE rag_feedback_total counter",
+        f'rag_feedback_total{{rating="up"}} {COUNTERS["feedback_up"]}',
+        f'rag_feedback_total{{rating="down"}} {COUNTERS["feedback_down"]}',
+    ]
+    if cache is not None:
+        stats = cache.snapshot()
+        lines += metric("rag_cache_hits_total", "counter", "Answer cache hits.", stats["hits"])
+        lines += metric("rag_cache_misses_total", "counter", "Answer cache misses.", stats["misses"])
+        lines += metric("rag_cache_entries", "gauge", "Entries in the answer cache.", stats["size"])
+    rejected = limiter.rejected if limiter is not None else 0
+    lines += metric("rag_rate_limited_total", "counter", "Requests rejected with 429.", rejected)
+    lines += LATENCY.render(
+        "rag_request_duration_seconds", "HTTP request latency by path.", "path"
+    )
+    return "\n".join(lines) + "\n"
 
 
 @app.post("/ask", response_model=AskResponse, dependencies=PROTECTED)
