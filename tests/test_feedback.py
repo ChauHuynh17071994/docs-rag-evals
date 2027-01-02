@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rag import api
-from rag.feedback import FeedbackStore, RecentAnswers, load, summarise
+from rag.feedback import FeedbackStore, RecentAnswers, export_candidates, load, summarise
 
 client = TestClient(api.app)
 
@@ -72,3 +72,37 @@ def test_summarise_rates_and_most_downvoted():
     assert summary["most_downvoted"] == [{"question": "b?", "down": 2}]
     assert summary["comments"] == ["wrong number"]
     assert summarise([])["helpful_rate"] is None
+
+
+def _rows():
+    return [
+        {"question": "Can I bring my dog?", "rating": "down", "comment": "no answer", "refused": True},
+        {"question": "can I bring my  dog?", "rating": "down", "refused": True, "answer": "I don't know"},
+        {"question": "What is the daily allowance for trips abroad?", "rating": "down", "refused": False},
+        {"question": "Who approves travel?", "rating": "down", "refused": False, "citations": ["x#1"]},
+        {"question": "Who approves travel?", "rating": "up", "refused": False},
+    ]
+
+
+def test_export_groups_downvotes_and_skips_known_questions():
+    rows = export_candidates(_rows(), known_questions=["What is the daily allowance for trips abroad?"])
+    assert [r["question"] for r in rows] == ["Can I bring my dog?", "Who approves travel?"]
+    first = rows[0]
+    assert first["id"] == "fb01" and first["gold"] == [] and first["expect"] == []
+    assert first["review"]["downvotes"] == 2
+    assert first["review"]["comments"] == ["no answer"]
+    assert first["review"]["answer"] == "I don't know"
+    assert rows[1]["review"]["citations"] == ["x#1"]
+
+
+def test_cli_feedback_export_writes_json_lines(tmp_path, capsys):
+    from rag.cli import main
+
+    source = tmp_path / "feedback.jsonl"
+    source.write_text("".join(json.dumps(r) + "\n" for r in _rows()), encoding="utf-8")
+    out = tmp_path / "candidates.jsonl"
+    assert main(["feedback", "--path", str(source), "--export", str(out)]) == 0
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    # The daily-allowance question is already in evals/dataset.jsonl.
+    assert [r["id"] for r in rows] == ["fb01", "fb02"]
+    assert "wrote 2 candidate eval rows" in capsys.readouterr().err

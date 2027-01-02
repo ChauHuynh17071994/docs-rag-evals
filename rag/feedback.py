@@ -81,3 +81,53 @@ def summarise(rows: list[dict], top: int = 5) -> dict:
         "most_downvoted": [{"question": q, "down": n} for q, n in downvoted.most_common(top) if q],
         "comments": [r["comment"] for r in rows if r.get("rating") == "down" and r.get("comment")][-top:],
     }
+
+
+def _norm(question: str) -> str:
+    return " ".join(str(question).lower().split())
+
+
+def export_candidates(rows: list[dict], known_questions: list[str] = ()) -> list[dict]:
+    """Downvoted questions as eval rows to review, most downvoted first.
+
+    ``gold`` and ``expect`` are left empty: a person has to decide which chunk should have
+    been retrieved (or that the question is unanswerable) before the row joins the eval
+    set. Questions already in ``known_questions`` are skipped. What the user saw is kept
+    under ``review`` so the reviewer does not have to look it up.
+    """
+    known = {_norm(q) for q in known_questions}
+    grouped: dict[str, dict] = {}
+    for row in rows:
+        if row.get("rating") != "down":
+            continue
+        key = _norm(row.get("question", ""))
+        if not key or key in known:
+            continue
+        entry = grouped.setdefault(
+            key,
+            {"question": row.get("question", "").strip(), "downvotes": 0, "comments": [], "last": row},
+        )
+        entry["downvotes"] += 1
+        entry["last"] = row
+        if row.get("comment"):
+            entry["comments"].append(row["comment"])
+    ordered = sorted(grouped.values(), key=lambda e: -e["downvotes"])
+    candidates = []
+    for n, entry in enumerate(ordered, start=1):
+        last = entry["last"]
+        candidates.append(
+            {
+                "id": f"fb{n:02d}",
+                "question": entry["question"],
+                "gold": [],
+                "expect": [],
+                "review": {
+                    "downvotes": entry["downvotes"],
+                    "comments": entry["comments"],
+                    "answer": last.get("answer"),
+                    "citations": last.get("citations", []),
+                    "refused": last.get("refused"),
+                },
+            }
+        )
+    return candidates

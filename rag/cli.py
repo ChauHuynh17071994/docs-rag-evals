@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 from .conversation import get_condenser
 from .index import RETRIEVERS, Index
@@ -106,6 +107,16 @@ def main(argv: list[str] | None = None) -> int:
     fb.add_argument("--path", default=os.environ.get("RAG_FEEDBACK_PATH", "feedback.jsonl"))
     fb.add_argument("--top", type=int, default=5, help="how many downvoted questions to list")
     fb.add_argument("--json", action="store_true", help="print the summary as JSON")
+    fb.add_argument(
+        "--export",
+        metavar="PATH",
+        help="write downvoted questions as eval rows to review (JSON lines; '-' for stdout)",
+    )
+    fb.add_argument(
+        "--dataset",
+        default="evals/dataset.jsonl",
+        help="skip questions already in this eval set when exporting",
+    )
 
     explain = sub.add_parser("explain", help="show which query terms drive the top retrieved chunks")
     explain.add_argument("question")
@@ -163,7 +174,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "feedback":
-        from .feedback import load, summarise
+        from .feedback import export_candidates, load, summarise
+
+        if args.export:
+            known = []
+            if Path(args.dataset).exists():
+                lines = Path(args.dataset).read_text(encoding="utf-8").splitlines()
+                known = [json.loads(line)["question"] for line in lines if line.strip()]
+            rows = export_candidates(load(args.path), known)
+            text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+            if args.export == "-":
+                sys.stdout.write(text)
+            else:
+                Path(args.export).write_text(text, encoding="utf-8")
+                print(f"wrote {len(rows)} candidate eval rows to {args.export}", file=sys.stderr)
+            return 0
 
         summary = summarise(load(args.path), top=args.top)
         if args.json:
