@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 — chunking ablation, answer cache and user feedback
+
+- `evals.chunking`: evidence recall@k, MRR, answer match and refusal accuracy per chunk size (100/200/400/800) for bm25 and hybrid, with size-independent evidence labels. Measured: recall does not change with size (hybrid 0.966), MRR rises with longer chunks (0.851 → 0.925), answer match falls (0.862 → 0.759). CI publishes the table in the job summary.
+- Section packing (`--pack`, `chunk_markdown(pack=True)`): merges consecutive short sections up to `max_chars`; 6 chunks instead of 20 at 800 characters, best MRR (hybrid 0.948).
+- Plain-text (`.txt`) and HTML ingest next to Markdown, with the same chunk id scheme.
+- Answer cache: LRU with TTL keyed by question, history, sources and pipeline fingerprint (`RAG_CACHE_SIZE`, `RAG_CACHE_TTL`); `cached` flag and `cache_ms` in `/ask`, hit/miss counters in `/metrics`.
+- `POST /feedback` and `rag feedback`: ratings stored with the answer that was shown; helpful rate overall, for answers and refusals, and most downvoted questions.
+- Web UI: helpful / not helpful buttons and a cached tag. Docker writes feedback to a `/data` volume and the smoke test covers the cache and feedback.
+
 ## 0.5.0 — follow-up questions and prompt-injection defense
 
 - Follow-up questions: `history` in `RagPipeline.ask` and the `/ask` body, `rag chat` (one conversation from stdin) and `rag ask --history`. The rule condenser (`--condense`, `RAG_CONDENSER`, default `rules`) appends the previous question's terms to a follow-up; `--condense claude` rewrites it as a standalone question. Responses carry `condensed_question` and a `condense_ms` timing.
