@@ -22,8 +22,11 @@ Most RAG demos stop at "it answered my question". This project treats a RAG syst
 - **Faithfulness judge.** `--judge lexical` (offline) or `--judge claude` (LLM-as-judge) checks every answer sentence against the chunks it cites.
 - **Answer cache and user feedback.** An LRU cache with a TTL (`RAG_CACHE_SIZE`) keyed by question, history, sources and the pipeline configuration, with hit/miss counters at `/metrics`. Users rate answers in the UI; `POST /feedback` stores the rating next to the answer they saw and `rag feedback` summarises the helpful rate and the most downvoted questions.
 - **Markdown, plain text and HTML.** All three are chunked by heading into the same stable chunk ids.
+- **Streaming.** `POST /ask/stream` sends server-sent events: the retrieved chunk ids first, then the answer in pieces as the model writes it (Claude streaming API; the offline backend streams word by word), then a `done` event with the same body as `/ask`, citations validated on the full text. The web UI renders the answer as it arrives.
+- **API keys, rate limits, Prometheus.** Optional keys (`RAG_API_KEYS`, `Authorization: Bearer` or `X-API-Key`), a per-key token-bucket limit (`RAG_RATE_LIMIT`, HTTP 429 with `Retry-After`) and `/metrics?format=prometheus` with counters and a request latency histogram.
+- **Feedback back into the eval set.** `rag feedback --export` turns downvoted questions into eval rows with empty gold labels for a person to fill in.
 - **Production touches.** Docker image with a prebuilt index, JSON request logs with request ids, per-stage timings and token/cost tracking on every answer.
-- **API, CLI and web UI.** FastAPI service (`/ask`, `/feedback`, `/metrics`, `/health`, `/chunks/{id}`), a single-page UI at `/`, and a `rag` command line tool.
+- **API, CLI and web UI.** FastAPI service (`/ask`, `/ask/stream`, `/feedback`, `/metrics`, `/health`, `/chunks/{id}`), a single-page UI at `/`, and a `rag` command line tool.
 
 ![Web UI: a conversation where the follow-up "And for domestic trips?" is searched together with the earlier question and answered with a citation](docs/ui.png)
 
@@ -48,6 +51,7 @@ flowchart LR
     V --> A[Answer + citations + metadata]
     A --> J[Eval: metrics + optional<br/>faithfulness judge]
     A --> O[JSON logs: request id,<br/>stage timings, tokens, cost]
+    L -.->|/ask/stream| S[SSE deltas, then done]
 ```
 
 ## Evaluation
@@ -219,8 +223,9 @@ python -m rag.cli --guard ask "What is the maximum hotel rate in capital cities?
 # Re-chunk only the documents that changed since the last ingest
 python -m rag.cli ingest --out index.json --update
 
-# Summarise ratings collected by POST /feedback
+# Summarise ratings collected by POST /feedback, or export downvoted questions as eval rows
 python -m rag.cli feedback --path feedback.jsonl
+python -m rag.cli feedback --export candidates.jsonl
 
 # Evaluate
 python -m rag.cli eval
@@ -234,11 +239,20 @@ python -m evals.diff evals/baseline.json eval_report.json
 python -m evals.followups                   # follow-ups with and without condensing
 python -m evals.injection                   # poisoned corpus, guard off vs on
 python -m evals.chunking --pack             # chunk-size ablation
+python -m evals.load --concurrency 8        # in-process load test
 
 # API + web UI (open http://localhost:8000)
 uvicorn rag.api:app --reload
 curl -X POST localhost:8000/ask -H "Content-Type: application/json" \
      -d '{"question": "Who approves a purchase of 20,000 euros?"}'
+curl -N -X POST localhost:8000/ask/stream -H "Content-Type: application/json" \
+     -d '{"question": "Who approves a purchase of 20,000 euros?"}'   # server-sent events
+curl localhost:8000/metrics?format=prometheus
+
+# Require an API key and limit each key to 60 requests per minute
+RAG_API_KEYS=my-key RAG_RATE_LIMIT=60 uvicorn rag.api:app
+curl -X POST localhost:8000/ask -H "Authorization: Bearer my-key" -H "Content-Type: application/json" \
+     -d '{"question": "What is the minimum password length?"}'
 
 # Docker (index is built into the image; .env is optional)
 docker compose up --build
@@ -247,13 +261,29 @@ docker compose up --build
 ## Running in production
 
 - **Image.** `Dockerfile` installs dependencies in a cached layer, builds `index.json` at build time (`RAG_INDEX`), runs as a non-root user and has a health check on `/health`. The image is 248 MB (`python:3.12-slim` base). CI builds it and smoke-tests `/ask` in the container on every push.
-- **Configuration.** Same variables as the CLI flags: `RAG_BACKEND`, `RAG_RETRIEVER`, `RAG_RERANK`, `RAG_REWRITE`, `RAG_MIN_COVERAGE`, `RAG_CONDENSER` (default `rules`), `RAG_GUARD`, `RAG_CACHE_SIZE` / `RAG_CACHE_TTL`, `RAG_FEEDBACK_PATH`, `RAG_LOG_LEVEL` (see `.env.example`).
+- **Configuration.** Same variables as the CLI flags: `RAG_BACKEND`, `RAG_RETRIEVER`, `RAG_RERANK`, `RAG_REWRITE`, `RAG_MIN_COVERAGE`, `RAG_CONDENSER` (default `rules`), `RAG_GUARD`, `RAG_CACHE_SIZE` / `RAG_CACHE_TTL`, `RAG_FEEDBACK_PATH`, `RAG_API_KEYS`, `RAG_RATE_LIMIT` / `RAG_RATE_BURST`, `RAG_LOG_LEVEL` (see `.env.example`).
 - **Logs.** One JSON line per request (`method`, `path`, `status`, `duration_ms`) and per answer (`refused`, `grounded`, citation counts, stage timings, tokens, cost), all tagged with a `request_id`. Send `X-Request-ID` to reuse your own id; it is echoed in the response header and body.
 - **Cache.** Off by default. With `RAG_CACHE_SIZE=256` a repeated question is served from memory with `cached: true` and a `cache_ms` timing. Measured offline over the 33 eval questions asked twice through the API test client: 33 hits, 33 misses, median request time 3.74 ms (miss) vs 3.69 ms (hit). The offline pipeline is too fast for the cache to matter; what it saves with the Claude backend is one model call per repeat, which is not measured here because CI has no API key. Any change to the retriever, backend or flags changes the key, so a stale configuration is never served.
 - **Feedback.** `POST /feedback {"request_id", "rating": "up"|"down", "comment"}` accepts ratings only for answers this process gave recently (404 otherwise), and appends the rating with the question, answer, citations and refusal flag to `RAG_FEEDBACK_PATH` (JSON lines; the Docker image writes it to the `/data` volume). `rag feedback` prints the helpful rate overall, for answers and for refusals, and the most downvoted questions.
+- **Access.** With `RAG_API_KEYS` set, `/ask`, `/ask/stream` and `/feedback` return 401 without a valid key; `/health`, `/metrics` and the UI stay open (`/health` reports `auth: true` so the UI asks for a key). Keys are compared in constant time and only a 12-character hash of a key appears in rate-limit buckets.
+- **Rate limit.** `RAG_RATE_LIMIT=60` gives each key (or client address, without auth) 60 requests per minute with a burst of the same size (`RAG_RATE_BURST` to change it). Auth runs first, so an unauthenticated client cannot use up a key's budget. Rejections are counted in `/metrics`.
+- **Prometheus.** `GET /metrics?format=prometheus` serves text format 0.0.4: `rag_answers_total`, `rag_refusals_total`, `rag_grounded_total`, `rag_feedback_total{rating}`, cache hits/misses/entries, `rag_rate_limited_total` and `rag_request_duration_seconds` (histogram by path). No client library needed.
 - **Cost.** The Claude backend reads token counts from the API response and prices them from a table in `rag/llm.py` (override with `RAG_PRICE_IN` / `RAG_PRICE_OUT`, USD per million tokens). The offline backend reports zero tokens.
 
 Example `/ask` response fields (offline backend, measured locally): `timings: {"rewrite_ms": 0.002, "retrieve_ms": 0.1, "generate_ms": 0.274}`, `usage: {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}`.
+
+### Load test
+
+`python -m evals.load` sends concurrent `/ask` requests through the whole ASGI app in process (middleware, validation, auth, rate limit, cache), so it measures the application rather than a network. Offline backend, 500 requests, measured on a 2-vCPU container:
+
+| concurrency | cache | throughput (req/s) | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|---|
+| 1 | off | 368.9 | 2.59 | 3.52 | 4.09 |
+| 8 | off | 453.9 | 16.74 | 23.07 | 32.21 |
+| 8 | 256 entries (467 hits) | 468.7 | 16.04 | 23.29 | 33.73 |
+| 16 | off | 450.2 | 33.59 | 49.04 | 71.05 |
+
+Throughput tops out at ~450 req/s by concurrency 8 and latency then grows with the queue: `/ask` is a sync endpoint on a thread pool, and the pipeline itself takes ~0.1 ms, so the web layer is the bottleneck offline. The cache changes nothing here for the same reason; it pays off with the Claude backend, where a miss costs a model call. CI runs a 300-request load test and publishes the table in the job summary (numbers vary between runners).
 
 ## Project layout
 
@@ -272,9 +302,12 @@ rag/
   api.py        FastAPI service, request logging, UI route
   observability.py JSON logging with request ids
   cache.py      LRU answer cache with TTL and hit/miss stats
-  feedback.py   feedback store and summary
+  feedback.py   feedback store, summary and export to eval rows
+  security.py   optional API keys
+  ratelimit.py  per-client token bucket
+  prometheus.py Prometheus text format and latency histogram
   static/       single-page web UI
-  cli.py        ingest (--update) / ask / chat / explain / eval
+  cli.py        ingest (--update) / ask / chat / explain / feedback / eval
 evals/
   dataset.jsonl 33 questions incl. short and unanswerable ones
   run_eval.py   metrics, report, CI gate
@@ -286,6 +319,7 @@ evals/
   followups.py  follow-up eval (17 conversations), condenser comparison
   injection.py  prompt-injection eval over evals/injection/docs
   chunking.py   chunk-size ablation with size-independent evidence labels
+  load.py       in-process load test (p50/p95/p99, throughput)
   report.py     per-question Markdown report
 data/docs/      sample policy documents (fictional company)
 tests/          unit and API tests
