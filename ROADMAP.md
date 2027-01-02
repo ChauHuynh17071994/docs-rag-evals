@@ -93,7 +93,7 @@ The API is open to anyone who can reach it, one client can use all of it, answer
 - [x] `evals.load`: concurrent load test against the app, p50/p95 latency and throughput, measured
 - [ ] `POST /ask/stream`: server-sent events with the answer in pieces, then the final metadata
   - [x] Pipeline split into `prepare` (condense, rewrite, retrieve, guard, refusal checks) and `finish` (citations, result) so generation can happen outside it
-  - [ ] `stream()` on the LLM backends: Claude via the streaming Messages API with usage from the final message, extractive word by word
+  - [x] `stream()` on the LLM backends: Claude via the streaming Messages API with usage from the final message, extractive word by word
   - [ ] `POST /ask/stream` SSE endpoint: `context`, `delta`... and a final `done` event carrying the same body as `/ask`
 - [ ] Web UI sends the API key and renders the streamed answer
 - [ ] README and changelog for v0.7, release 0.7.0

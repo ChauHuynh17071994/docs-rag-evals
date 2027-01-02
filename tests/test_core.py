@@ -256,3 +256,61 @@ def test_prepare_refuses_weak_evidence_without_generation():
     prepared = RagPipeline(Index.from_folder("data/docs"), ExtractiveLLM()).prepare("zebra quantum saxophone")
     assert prepared.refusal is not None
     assert prepared.refusal.refused and prepared.refusal.meta["refusal_reason"] == "weak_evidence"
+
+
+def test_extractive_stream_rebuilds_the_answer():
+    from rag.llm import stream
+
+    index = Index.from_folder("data/docs")
+    question = "How fast must a stolen laptop be reported?"
+    context = [h.chunk for h in index.search(question, 4)]
+    llm = ExtractiveLLM()
+    result = stream(llm, question, context)
+    pieces = list(result)
+    assert len(pieces) > 3
+    assert result.text == llm.answer(question, context)
+    assert result.usage is not None and result.usage.output_tokens == 0
+
+
+def test_backend_without_stream_is_split_by_word():
+    from rag.llm import stream
+
+    result = stream(FakeLLM("One two three. [a.md#1]"), "q", [])
+    assert list(result) == ["One ", "two ", "three. ", "[a.md#1]"]
+    assert result.text == "One two three. [a.md#1]"
+
+
+def test_claude_stream_yields_deltas_and_final_usage_without_network():
+    from types import SimpleNamespace
+
+    from rag.llm import ClaudeLLM
+
+    final = SimpleNamespace(usage=SimpleNamespace(input_tokens=300, output_tokens=12))
+
+    class FakeStream:
+        text_stream = iter(["Within ", "2 hours. ", "[it-security.md#1]"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get_final_message(self):
+            return final
+
+    seen = {}
+
+    def open_stream(**kwargs):
+        seen.update(kwargs)
+        return FakeStream()
+
+    llm = ClaudeLLM.__new__(ClaudeLLM)
+    llm.client = SimpleNamespace(messages=SimpleNamespace(stream=open_stream))
+    llm.model, llm.max_tokens = "claude-sonnet-4-5", 300
+    result = llm.stream("q", [])
+    assert result.usage is None
+    assert list(result) == ["Within ", "2 hours. ", "[it-security.md#1]"]
+    assert result.text == "Within 2 hours. [it-security.md#1]"
+    assert (result.usage.input_tokens, result.usage.output_tokens) == (300, 12)
+    assert seen["temperature"] == 0 and seen["model"] == "claude-sonnet-4-5"
