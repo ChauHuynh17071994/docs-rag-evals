@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 — serving hardening and closing the feedback loop
+
+- `POST /ask/stream`: server-sent events (`context`, `delta`..., `done` with the `/ask` body). Claude streams through the streaming Messages API with usage from the final message; the offline backend streams word by word. Uses and fills the answer cache; unknown sources still return HTTP 400 before streaming.
+- `RagPipeline.prepare` / `finish`: the pipeline split around generation, same results as `ask` (no per-question change against the baseline).
+- Optional API keys (`RAG_API_KEYS`, `Authorization: Bearer` or `X-API-Key`) on `/ask`, `/ask/stream` and `/feedback`; `/health` reports `auth`.
+- Per-key token-bucket rate limit (`RAG_RATE_LIMIT`, `RAG_RATE_BURST`): HTTP 429 with `Retry-After`, rejections in `/metrics`.
+- `/metrics?format=prometheus`: answer, refusal, feedback, cache and rate-limit counters and a request latency histogram by path.
+- `rag feedback --export`: downvoted questions as eval rows with empty gold labels and what the user saw under `review`.
+- `evals.load`: in-process load test. Measured offline on 2 vCPUs: ~450 req/s from concurrency 8, p95 3.5 ms at concurrency 1 and 23 ms at 8. CI publishes a 300-request run.
+- Web UI streams the answer and asks for an API key when the server requires one.
+
 ## 0.6.0 — chunking ablation, answer cache and user feedback
 
 - `evals.chunking`: evidence recall@k, MRR, answer match and refusal accuracy per chunk size (100/200/400/800) for bm25 and hybrid, with size-independent evidence labels. Measured: recall does not change with size (hybrid 0.966), MRR rises with longer chunks (0.851 → 0.925), answer match falls (0.862 → 0.759). CI publishes the table in the job summary.

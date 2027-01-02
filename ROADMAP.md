@@ -96,4 +96,4 @@ The API is open to anyone who can reach it, one client can use all of it, answer
   - [x] `stream()` on the LLM backends: Claude via the streaming Messages API with usage from the final message, extractive word by word
   - [x] `POST /ask/stream` SSE endpoint: `context`, `delta`... and a final `done` event carrying the same body as `/ask`
 - [x] Web UI sends the API key and renders the streamed answer
-- [ ] README and changelog for v0.7, release 0.7.0
+- [x] README and changelog for v0.7, release 0.7.0
