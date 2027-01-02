@@ -21,6 +21,7 @@ from .index import Index
 from .llm import get_llm
 from .observability import configure_logging, request_context
 from .pipeline import RagPipeline
+from .ratelimit import get_limiter, rate_limit
 from .rerank import LexicalReranker
 from .rewrite import get_rewriter
 from .safety import InjectionScanner
@@ -137,6 +138,8 @@ class FeedbackRequest(BaseModel):
     rating: Literal["up", "down"]
     comment: str | None = Field(default=None, max_length=1000)
 STARTED = time.time()
+# Auth runs first so the rate limit is counted per API key.
+PROTECTED = [Depends(require_api_key), Depends(rate_limit)]
 
 STATIC = Path(__file__).parent / "static"
 
@@ -183,10 +186,11 @@ def metrics() -> dict:
         "uptime_s": round(time.time() - STARTED, 1),
         **COUNTERS,
         "cache": cache.snapshot() if cache is not None else None,
+        "rate_limited": limiter.rejected if (limiter := get_limiter()) is not None else 0,
     }
 
 
-@app.post("/ask", response_model=AskResponse, dependencies=[Depends(require_api_key)])
+@app.post("/ask", response_model=AskResponse, dependencies=PROTECTED)
 def ask(body: AskRequest, request: Request) -> AskResponse:
     start = time.perf_counter()
     pipeline = get_pipeline()
@@ -257,7 +261,7 @@ def ask(body: AskRequest, request: Request) -> AskResponse:
     return response
 
 
-@app.post("/feedback", dependencies=[Depends(require_api_key)])
+@app.post("/feedback", dependencies=PROTECTED)
 def feedback(body: FeedbackRequest) -> dict:
     """Record a rating for an answer this server gave, identified by its request id."""
     shown = RECENT.get(body.request_id)
